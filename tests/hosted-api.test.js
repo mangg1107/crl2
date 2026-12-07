@@ -139,7 +139,7 @@ test('an RLCM response waits for the hosted lock transaction to finish', async (
   assert.equal(result.headers.location, '/dashboard.html');
 });
 
-test('the hosted API starts and settles PvP card games from persisted Sheets state', async () => {
+test('the hosted API settles PvP and six-player blackjack from persisted Sheets state', async () => {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   const atomicBatches = [];
   let rejectNextBatch = false;
@@ -149,12 +149,19 @@ test('the hosted API starts and settles PvP card games from persisted Sheets sta
       ['id', 'name', 'team', 'red', 'blue', 'green', 'yellow', 'white',
         'rouletteLimit', 'highlowLimit', 'baccaratLimit', 'blackjackLimit', 'redblackLimit'],
       [1, 'A', 'A', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
-      [2, 'B', 'B', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3]
+      [2, 'B', 'B', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
+      [3, 'C', 'C', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
+      [4, 'D', 'D', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
+      [5, 'E', 'E', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
+      [6, 'F', 'F', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3]
     ],
+    '게임배율': [['key', 'payout', 'description'], ['blackjack', 1.2, '블랙잭']],
     '로그': [['id', 'type', 'text', 'publicText', 'createdAt', 'groupId']],
     'PVP세션': [['id', 'gameType', 'playerOneId', 'playerTwoId', 'color', 'bet', 'deck', 'shoe',
       'playerOneCards', 'playerTwoCards', 'playerOneAction', 'playerTwoAction', 'turn', 'done',
-      'winnerKey', 'result', 'updatedAt']]
+      'winnerKey', 'result', 'updatedAt']],
+    '단체블랙잭세션': [['id', 'participantIds', 'participantStates', 'color', 'bet', 'payout',
+      'deck', 'dealerCards', 'dealerDraws', 'turnIndex', 'done', 'result', 'logGroupId', 'updatedAt']]
   };
   const sheetIds = new Map(Object.keys(tables).map((title, index) => [title, index + 1]));
   const sheetTitle = (sheetId) => [...sheetIds].find(([, id]) => id === sheetId)?.[0];
@@ -229,30 +236,191 @@ test('the hosted API starts and settles PvP card games from persisted Sheets sta
     const finished = await post('/api/pvp/action', { sessionId: opened.state.id, action: 'stand' });
     assert.equal(finished.state.done, true);
     assert.equal(tables['플레이어'][1][3] + tables['플레이어'][2][3], 40);
-    if (!amount) assert.deepEqual(tables['플레이어'].slice(1).map(row => row[3]), [20, 20]);
+    if (!amount) assert.deepEqual(tables['플레이어'].slice(1, 3).map(row => row[3]), [20, 20]);
   }
   assert.equal(atomicBatches.length, 6);
+
+  const tooFew = await request(app, '/api/group-blackjack/start', {
+    method: 'POST', body: { participantIds: [1], color: 'red', amount: 5 }
+  });
+  assert.equal(tooFew.status, 400);
+  const tooMany = await request(app, '/api/group-blackjack/start', {
+    method: 'POST', body: { participantIds: [1, 2, 3, 4, 5, 6, 7], color: 'red', amount: 5 }
+  });
+  assert.equal(tooMany.status, 400);
+  const duplicates = await request(app, '/api/group-blackjack/start', {
+    method: 'POST', body: { participantIds: [1, 1], color: 'red', amount: 5 }
+  });
+  assert.equal(duplicates.status, 400);
+
+  const balancesBeforeGroup = tables['플레이어'].slice(1).map(row => row[3]);
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const opened = await post('/api/group-blackjack/start', {
+      participantIds: [1, 2, 3, 4, 5, 6], color: 'red', amount: 5
+    });
+    assert.equal(opened.state.participants.length, 6);
+    assert.equal(opened.state.activePlayerId, 1);
+    assert.deepEqual(opened.state.dealerCards, ['S-7', 'HIDDEN']);
+    assert.equal(opened.state.dealerValue, null);
+    assert.match(opened.log, /딜러 패: S-7, HIDDEN/);
+    assert.doesNotMatch(opened.log, /H-A/);
+    assert.deepEqual(tables['플레이어'].slice(1).map(row => row[11]), [2, 2, 2, 2, 2, 2]);
+
+    const persistedStates = JSON.parse(tables['단체블랙잭세션'][1][2]);
+    assert.equal(persistedStates.length, 6);
+    assert.deepEqual(persistedStates[0].cards, ['S-A', 'S-8']);
+
+    const currentResponse = await request(app, '/api/group-blackjack/current');
+    assert.equal(currentResponse.status, 200);
+    const current = JSON.parse(currentResponse.data.split('\r\n\r\n')[1]);
+    assert.equal(current.state.id, opened.state.id);
+    assert.deepEqual(current.state.dealerCards, ['S-7', 'HIDDEN']);
+
+    const overlapping = await request(app, '/api/group-blackjack/start', {
+      method: 'POST', body: { participantIds: [1, 2], color: 'red', amount: 1 }
+    });
+    assert.equal(overlapping.status, 409);
+    assert.equal(JSON.parse(overlapping.data.split('\r\n\r\n')[1]).state.id, opened.state.id);
+
+    const missingTurnPlayer = await request(app, '/api/group-blackjack/action', {
+      method: 'POST', body: { sessionId: opened.state.id, action: 'stand' }
+    });
+    assert.equal(missingTurnPlayer.status, 400);
+
+    const stale = await request(app, '/api/group-blackjack/action', {
+      method: 'POST', body: { sessionId: opened.state.id, playerId: 2, action: 'stand' }
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(atomicBatches.length, 7);
+
+    let state = opened.state;
+    for (let playerId = 1; playerId <= 6; playerId += 1) {
+      const action = await post('/api/group-blackjack/action', {
+        sessionId: opened.state.id, playerId, action: playerId === 1 ? 'hit' : 'stand'
+      });
+      state = action.state;
+      if (playerId === 1) {
+        assert.equal(state.participants[0].value, 21);
+        assert.equal(state.participants[0].status, 'stand');
+      }
+      if (playerId < 6) assert.equal(state.activePlayerId, playerId + 1);
+    }
+    assert.equal(state.done, true);
+    assert.equal(state.dealerValue, 18);
+    assert.equal(state.result, '승리 1명 · 무승부 0명 · 패배 5명');
+    assert.deepEqual(
+      tables['플레이어'].slice(1).map((row, index) => row[3] - balancesBeforeGroup[index]),
+      [6, -5, -5, -5, -5, -5]
+    );
+  } finally {
+    Math.random = originalRandom;
+  }
+
+  assert.equal(atomicBatches.length, 13);
   assert(atomicBatches.every((requests) => requests.length >= 2));
   assert(atomicBatches.every((requests) => requests.some((request) => request.appendCells?.sheetId === sheetIds.get('로그'))));
   const clearedSessions = atomicBatches.flat().filter((request) =>
     request.updateCells?.start.sheetId === sheetIds.get('PVP세션')
     && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue')));
   assert.equal(clearedSessions.length, 2);
+  const clearedGroupSessions = atomicBatches.flat().filter((request) =>
+    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
+    && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue')));
+  assert.equal(clearedGroupSessions.length, 1);
 
-  const beforeRejectedSettlement = structuredClone(tables);
-  rejectNextBatch = true;
-  const originalConsoleError = console.error;
-  console.error = () => {};
-  let rejected;
+  const retryRandom = Math.random;
+  Math.random = () => 0;
   try {
-    rejected = await request(app, '/api/pvp-blackjack/start', {
-      method: 'POST', body: { playerId: 1, opponentId: 2, color: 'red', amount: 1 }
+    const retryOpened = await post('/api/group-blackjack/start', {
+      participantIds: [1, 2], color: 'red', amount: 1
     });
+    const retryNext = await post('/api/group-blackjack/action', {
+      sessionId: retryOpened.state.id, playerId: 1, action: 'hit'
+    });
+    assert.equal(retryNext.state.activePlayerId, 2);
+    assert.equal(retryNext.state.participants[0].status, '');
+    assert.equal(atomicBatches.length, 15);
+    const retryReturned = await post('/api/group-blackjack/action', {
+      sessionId: retryOpened.state.id, playerId: 2, action: 'stand'
+    });
+    assert.equal(retryReturned.state.activePlayerId, 1);
+    assert.equal(atomicBatches.length, 16);
+
+    const beforeRejectedSettlement = structuredClone(tables);
+    rejectNextBatch = true;
+    const originalConsoleError = console.error;
+    console.error = () => {};
+    let rejected;
+    try {
+      rejected = await request(app, '/api/group-blackjack/action', {
+        method: 'POST',
+        body: { sessionId: retryOpened.state.id, playerId: 1, action: 'stand' }
+      });
+    } finally {
+      console.error = originalConsoleError;
+    }
+    assert.equal(rejected.status, 500);
+    assert.deepEqual(tables, beforeRejectedSettlement);
+    assert.equal(atomicBatches.length, 16);
+
+    const afterFailure = await request(app, '/api/group-blackjack/current');
+    assert.equal(afterFailure.status, 200);
+    assert.equal(
+      JSON.parse(afterFailure.data.split('\r\n\r\n')[1]).state.activePlayerId,
+      1
+    );
+    const retried = await post('/api/group-blackjack/action', {
+      sessionId: retryOpened.state.id, playerId: 1, action: 'stand'
+    });
+    assert.equal(retried.state.done, true);
   } finally {
-    console.error = originalConsoleError;
+    Math.random = retryRandom;
   }
-  assert.equal(rejected.status, 500);
-  assert.deepEqual(tables, beforeRejectedSettlement);
+  assert.equal(atomicBatches.length, 17);
+  assert.equal(atomicBatches.flat().filter((request) =>
+    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
+    && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue'))
+  ).length, 2);
+
+  function randomSequenceForCards(cards) {
+    const suits = ['S', 'H', 'D', 'C'];
+    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+    const deck = suits.flatMap((suit) => ranks.map((rank) => `${suit}-${rank}`));
+    const values = cards.map((card) => {
+      const index = deck.indexOf(card);
+      assert.notEqual(index, -1);
+      const value = (index + 0.1) / deck.length;
+      deck.splice(index, 1);
+      return value;
+    });
+    return () => values.length ? values.shift() : 0;
+  }
+
+  const naturalBalances = tables['플레이어'].slice(3, 5).map(row => row[3]);
+  const naturalRandom = Math.random;
+  Math.random = randomSequenceForCards(['S-A', 'S-2', 'H-A', 'S-K', 'S-3', 'H-K']);
+  try {
+    const natural = await post('/api/group-blackjack/start', {
+      participantIds: [3, 4], color: 'red', amount: 1
+    });
+    assert.equal(natural.state.done, true);
+    assert.equal(natural.state.result, '승리 0명 · 무승부 1명 · 패배 1명');
+    assert.deepEqual(natural.state.dealerCards, ['H-A', 'H-K']);
+    assert.deepEqual(natural.state.participants.map(player => player.result), ['무승부', '패배']);
+    assert.deepEqual(
+      tables['플레이어'].slice(3, 5).map((row, index) => row[3] - naturalBalances[index]),
+      [0, -1]
+    );
+  } finally {
+    Math.random = naturalRandom;
+  }
+  assert.equal(atomicBatches.length, 18);
+  assert.equal(atomicBatches[17].some((request) =>
+    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
+    || request.appendCells?.sheetId === sheetIds.get('단체블랙잭세션')
+  ), false);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {

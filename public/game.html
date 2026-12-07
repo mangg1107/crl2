@@ -23,7 +23,7 @@
   <main class="frame workspace">
   <h1>웹 게임</h1>
 
-  <div class="section">
+  <div id="gameSection" class="section">
     <div id="playerField" class="form-row">
       <label>Player</label>
       <select id="playerId" onchange="updateBalanceHint()"></select>
@@ -36,6 +36,7 @@
         <option value="highlow">High Low</option>
         <option value="baccarat">Baccarat</option>
         <option value="blackjack">Blackjack</option>
+        <option value="groupblackjack">Group Blackjack (2–6)</option>
         <option value="redblack">Red Black</option>
         <option value="russianroulette">PVP Russian Roulette</option>
         <option value="pvpbaccarat">PVP Baccarat</option>
@@ -46,7 +47,7 @@
 
     <div class="form-row">
       <label>Chip color</label>
-      <select id="color" onchange="updateBalanceHint(); updateRussianRoulettePlayers(); updatePvpPlayers(); updateFormulaHighLowPlayers();">
+      <select id="color" onchange="updateBalanceHint(); updateRussianRoulettePlayers(); updatePvpPlayers(); updateGroupBlackjackPlayers(); updateFormulaHighLowPlayers();">
         <option value="red">Red</option>
         <option value="blue">Blue</option>
         <option value="green">Green</option>
@@ -205,6 +206,39 @@
       <button id="standButton" type="button" onclick="blackjackAction('stand')" disabled>Stand</button>
       <pre id="blackjackState">No blackjack in progress.</pre>
     </div>
+
+    <div id="groupBlackjackFields" style="display:none;">
+      <div class="form-row">
+        <label for="groupBlackjackParticipantCount">참가 인원</label>
+        <input id="groupBlackjackParticipantCount" type="number" min="2" max="6" step="1" value="2" oninput="updateGroupBlackjackPlayers()" />
+      </div>
+
+      <div class="form-row">
+        <label>참가자</label>
+        <div id="groupBlackjackParticipantInputs"></div>
+      </div>
+
+      <div class="hint">한 딜러와 2~6명이 같은 판을 진행합니다. 참가자별로 블랙잭 횟수를 1회 사용하며, 배율은 <code>게임배율</code> 시트의 <code>blackjack</code> 값을 사용합니다.</div>
+      <div id="groupBlackjackTurnBanner" class="pvp-turn-banner" aria-live="polite">참가자를 선택하고 새 판을 시작하세요.</div>
+
+      <section id="groupBlackjackTable" class="group-blackjack-table" aria-label="단체 블랙잭 테이블" hidden>
+        <div class="group-blackjack-dealer">
+          <div class="group-blackjack-hand-head">
+            <strong>딜러</strong>
+            <span id="groupBlackjackDealerValue" class="group-blackjack-value">-</span>
+          </div>
+          <div id="groupBlackjackDealerCards" class="group-blackjack-cards"></div>
+        </div>
+        <div id="groupBlackjackHands" class="group-blackjack-hands"></div>
+      </section>
+
+      <div class="pvp-actions group-blackjack-actions">
+        <button id="groupBlackjackStartButton" type="button" aria-keyshortcuts="N" onclick="startGroupBlackjack()">단체 블랙잭 시작</button>
+        <button id="groupBlackjackHitButton" type="button" aria-keyshortcuts="H" onclick="groupBlackjackAction('hit')" disabled>카드 받기</button>
+        <button id="groupBlackjackStandButton" type="button" aria-keyshortcuts="S" onclick="groupBlackjackAction('stand')" disabled>멈추기</button>
+        <button id="groupBlackjackCopyButton" type="button" onclick="copyGroupBlackjackState()" disabled>현재 상태 복사</button>
+      </div>
+    </div>
   </div>
 
   <h2>Progress log</h2>
@@ -219,6 +253,9 @@
     let activeRussianRouletteSessionId = null;
     let activePvpSessionId = null;
     let latestPvpState = null;
+    let activeGroupBlackjackSessionId = null;
+    let latestGroupBlackjackState = null;
+    let groupBlackjackBusy = false;
     let activeFormulaHighLowSessionId = null;
     const CHIP_LABELS = {
       red: 'Red',
@@ -251,6 +288,15 @@
     const pvpModeHint = document.getElementById('pvpModeHint');
     const pvpTurnBanner = document.getElementById('pvpTurnBanner');
     const pvpResultCopies = document.getElementById('pvpResultCopies');
+    const groupBlackjackTurnBanner = document.getElementById('groupBlackjackTurnBanner');
+    const groupBlackjackTable = document.getElementById('groupBlackjackTable');
+    const groupBlackjackHands = document.getElementById('groupBlackjackHands');
+    const groupBlackjackDealerCards = document.getElementById('groupBlackjackDealerCards');
+    const groupBlackjackDealerValue = document.getElementById('groupBlackjackDealerValue');
+    const groupBlackjackStartButton = document.getElementById('groupBlackjackStartButton');
+    const groupBlackjackHitButton = document.getElementById('groupBlackjackHitButton');
+    const groupBlackjackStandButton = document.getElementById('groupBlackjackStandButton');
+    const groupBlackjackCopyButton = document.getElementById('groupBlackjackCopyButton');
     const formulaHighLowStateBox = document.getElementById('formulaHighLowState');
     const formulaFinalButton = document.getElementById('formulaFinalButton');
     const formulaResolveButton = document.getElementById('formulaResolveButton');
@@ -263,6 +309,7 @@
       renderPlayerOptions();
       updateRussianRoulettePlayers();
       updatePvpPlayers();
+      updateGroupBlackjackPlayers();
       updateFormulaHighLowPlayers();
       updateBalanceHint();
     }
@@ -286,6 +333,7 @@
       renderPlayerOptions();
       updateRussianRoulettePlayers();
       updatePvpPlayers();
+      updateGroupBlackjackPlayers();
       updateFormulaHighLowPlayers();
       updateBalanceHint();
     }
@@ -303,9 +351,9 @@
       }
     }
 
-    function formatPlayerOption(player) {
-      const color = document.getElementById('color').value;
-      const gameType = document.getElementById('gameType').value;
+    function formatPlayerOption(player, gameTypeOverride = '', colorOverride = '') {
+      const color = colorOverride || document.getElementById('color').value;
+      const gameType = gameTypeOverride || document.getElementById('gameType').value;
       const playsText = hasGameLimit(gameType)
         ? ` - Plays:${formatGameLimit(getPlayerGameLimit(player, gameType))}`
         : '';
@@ -325,7 +373,8 @@
     }
 
     function getLimitGameType(gameType) {
-      return String(gameType || '').toLowerCase();
+      const normalized = String(gameType || '').toLowerCase();
+      return normalized === 'groupblackjack' ? 'blackjack' : normalized;
     }
 
     function hasGameLimit(gameType) {
@@ -372,7 +421,8 @@
       }
 
       if (!hasGameLimitAvailable(player, gameType)) {
-        alert(`${player.name} has no ${GAME_LIMIT_LABELS[gameType] || gameType} plays left.`);
+        const limitGameType = getLimitGameType(gameType);
+        alert(`${player.name} has no ${GAME_LIMIT_LABELS[limitGameType] || limitGameType} plays left.`);
         return false;
       }
 
@@ -486,6 +536,117 @@
 
     function getPvpParticipantIds() {
       return getTwoPlayerParticipantIds('pvp-participant-select');
+    }
+
+    function getGroupBlackjackParticipantCount() {
+      const input = document.getElementById('groupBlackjackParticipantCount');
+      const rawCount = Math.floor(Number(input.value));
+      const count = Number.isFinite(rawCount) ? Math.min(6, Math.max(2, rawCount)) : 2;
+
+      if (String(count) !== input.value) {
+        input.value = String(count);
+      }
+
+      return count;
+    }
+
+    function updateGroupBlackjackPlayers() {
+      const container = document.getElementById('groupBlackjackParticipantInputs');
+      const participantCount = getGroupBlackjackParticipantCount();
+      const previousIds = [...container.querySelectorAll('.group-blackjack-participant-select')]
+        .map((select) => Number(select.value));
+      const usedIds = new Set();
+
+      container.innerHTML = '';
+
+      for (let index = 0; index < participantCount; index += 1) {
+        let selectedId = previousIds[index];
+
+        if (!players.some((player) => player.id === selectedId) || usedIds.has(selectedId)) {
+          selectedId = players.find((player) => !usedIds.has(player.id))?.id;
+        }
+
+        if (Number.isFinite(selectedId)) {
+          usedIds.add(selectedId);
+        }
+
+        const row = document.createElement('div');
+        const label = document.createElement('label');
+        const select = document.createElement('select');
+
+        row.className = 'participant-row';
+        label.textContent = `플레이어 ${index + 1}`;
+        select.className = 'group-blackjack-participant-select';
+        select.onchange = updateBalanceHint;
+        select.appendChild(new Option('플레이어 선택', ''));
+        players.forEach((player) => {
+          select.appendChild(new Option(formatPlayerOption(player, 'groupblackjack'), String(player.id)));
+        });
+        select.value = Number.isFinite(selectedId) ? String(selectedId) : '';
+
+        row.append(label, select);
+        container.appendChild(row);
+      }
+
+      updateBalanceHint();
+      updateGroupBlackjackControls(latestGroupBlackjackState);
+    }
+
+    function getGroupBlackjackParticipantIds() {
+      return [...document.querySelectorAll('.group-blackjack-participant-select')]
+        .map((select) => select.value === '' ? NaN : Number(select.value));
+    }
+
+    function validateGroupBlackjackStart(participantIds, color, amount) {
+      const participantCount = getGroupBlackjackParticipantCount();
+      const bet = getChipAmount(amount);
+
+      if (
+        participantIds.length !== participantCount
+        || participantCount < 2
+        || participantCount > 6
+        || participantIds.some((id) => !Number.isFinite(id))
+      ) {
+        alert('2~6명의 참가자를 모두 선택해 주세요.');
+        return false;
+      }
+
+      if (new Set(participantIds).size !== participantIds.length) {
+        alert('각 자리에 서로 다른 플레이어를 선택해 주세요.');
+        return false;
+      }
+
+      if (!Number.isFinite(bet) || bet < 0) {
+        alert('베팅 수량이 올바르지 않습니다.');
+        return false;
+      }
+
+      const participants = participantIds.map(getPlayerById);
+
+      if (participants.some((player) => !player)) {
+        alert('참가자를 찾을 수 없습니다.');
+        return false;
+      }
+
+      const shortPlayers = participants
+        .filter((player) => getChipBalance(player, color) < bet)
+        .map((player) => `${player.name}: ${CHIP_LABELS[color]} ${getChipBalance(player, color)}개`);
+
+      if (shortPlayers.length) {
+        alert(`잔고가 부족한 참가자가 있습니다.\n${shortPlayers.join('\n')}`);
+        return false;
+      }
+
+      const noPlayPlayers = participants
+        .filter((player) => !hasGameLimitAvailable(player, 'blackjack'))
+        .map((player) => player.name);
+
+      if (noPlayPlayers.length) {
+        alert(`블랙잭 플레이 횟수가 없는 참가자: ${noPlayPlayers.join(', ')}`);
+        return false;
+      }
+
+      return true;
     }
 
     function updateFormulaHighLowPlayers() {
@@ -636,6 +797,25 @@
 
         balanceHint.textContent = rows.length
           ? `PVP (${CHIP_LABELS[color]}): ${rows.join(' / ')}`
+          : '';
+        return;
+      }
+
+      if (gameType === 'groupblackjack') {
+        const selectedPlayers = getGroupBlackjackParticipantIds()
+          .map(getPlayerById)
+          .filter(Boolean);
+        const rows = selectedPlayers.map((player) => {
+          const balance = getChipBalance(player, color);
+          const limit = formatGameLimit(getPlayerGameLimit(player, 'blackjack'));
+          const status = Number.isFinite(bet) && bet > 0 && balance < bet
+            ? '잔고 부족'
+            : `가능 횟수 ${limit}`;
+          return `${player.name} ${balance}개 (${status})`;
+        });
+
+        balanceHint.textContent = rows.length
+          ? `단체 블랙잭 (${CHIP_LABELS[color]}): ${rows.join(' / ')}`
           : '';
         return;
       }
@@ -892,6 +1072,157 @@ ${playerLabel}: ${player.name || '-'}
       pvpTurnBanner.classList.toggle('is-done', Boolean(state.done));
     }
 
+    function getGroupBlackjackStatusLabel(participant) {
+      if (participant.result) {
+        return participant.result;
+      }
+
+      if (participant.status === 'blackjack') {
+        return '블랙잭';
+      }
+
+      if (participant.status === 'bust') {
+        return '버스트';
+      }
+
+      if (participant.status === 'stand') {
+        return '멈춤';
+      }
+
+      return participant.active ? '현재 차례' : '대기';
+    }
+
+    function updateGroupBlackjackControls(state = latestGroupBlackjackState) {
+      const inProgress = Boolean(activeGroupBlackjackSessionId && state && !state.done);
+      const canAct = inProgress && !groupBlackjackBusy;
+      const activeName = canAct ? state.activePlayerName : '';
+      const setupLocked = inProgress || groupBlackjackBusy;
+      const groupSelected = document.getElementById('gameType').value === 'groupblackjack';
+
+      groupBlackjackStartButton.disabled = inProgress || groupBlackjackBusy;
+      groupBlackjackHitButton.disabled = !canAct;
+      groupBlackjackStandButton.disabled = !canAct;
+      groupBlackjackCopyButton.disabled = !state;
+      groupBlackjackHitButton.textContent = activeName
+        ? `${activeName}: 카드 받기`
+        : '카드 받기';
+      groupBlackjackStandButton.textContent = activeName
+        ? `${activeName}: 멈추기`
+        : '멈추기';
+
+      document.getElementById('groupBlackjackParticipantCount').disabled = setupLocked;
+      document.querySelectorAll('.group-blackjack-participant-select')
+        .forEach((select) => { select.disabled = setupLocked; });
+      document.getElementById('color').disabled = groupSelected && setupLocked;
+      document.getElementById('amount').disabled = groupSelected && setupLocked;
+
+      if (!state) {
+        groupBlackjackTurnBanner.textContent = '참가자를 선택하고 새 판을 시작하세요.';
+        groupBlackjackTurnBanner.classList.remove('is-done');
+        return;
+      }
+
+      groupBlackjackTurnBanner.textContent = state.done
+        ? `판 종료 · ${state.result}`
+        : `${state.activePlayerName} 차례 · 남은 카드 ${state.remainingCards}장`;
+      groupBlackjackTurnBanner.classList.toggle('is-done', Boolean(state.done));
+    }
+
+    function createGroupBlackjackCard(card) {
+      const element = document.createElement('span');
+      element.className = 'group-blackjack-card';
+
+      if (card === 'HIDDEN') {
+        element.classList.add('is-hidden');
+        element.textContent = '?';
+        element.setAttribute('aria-label', '숨겨진 카드');
+        return element;
+      }
+
+      const [suitCode, rank = ''] = String(card || '').split('-');
+      const suits = {
+        S: { symbol: '♠', name: '스페이드' },
+        H: { symbol: '♥', name: '하트', red: true },
+        D: { symbol: '♦', name: '다이아몬드', red: true },
+        C: { symbol: '♣', name: '클로버' }
+      };
+      const suit = suits[suitCode] || { symbol: suitCode || '?', name: suitCode || '카드' };
+
+      if (suit.red) {
+        element.classList.add('is-red');
+      }
+
+      element.textContent = `${rank}${suit.symbol}`;
+      element.setAttribute('aria-label', `${suit.name} ${rank}`);
+      return element;
+    }
+
+    function renderGroupBlackjackCards(container, cards) {
+      container.replaceChildren(...(cards || []).map(createGroupBlackjackCard));
+    }
+
+    function renderGroupBlackjackState(state) {
+      latestGroupBlackjackState = state;
+      groupBlackjackTable.hidden = false;
+      renderGroupBlackjackCards(groupBlackjackDealerCards, state.dealerCards);
+      groupBlackjackDealerValue.textContent = state.done
+        ? `${state.dealerValue}점`
+        : `${state.dealerCards[0] || '-'} + ?`;
+      groupBlackjackHands.replaceChildren(...state.participants.map((participant) => {
+        const hand = document.createElement('article');
+        const heading = document.createElement('div');
+        const name = document.createElement('strong');
+        const value = document.createElement('span');
+        const status = document.createElement('span');
+        const cards = document.createElement('div');
+
+        hand.className = `group-blackjack-hand${participant.active ? ' is-active' : ''}`;
+        heading.className = 'group-blackjack-hand-head';
+        name.textContent = participant.name;
+        value.className = 'group-blackjack-value';
+        value.textContent = `${participant.value}점`;
+        status.className = 'group-blackjack-status';
+        status.textContent = getGroupBlackjackStatusLabel(participant);
+        cards.className = 'group-blackjack-cards';
+        renderGroupBlackjackCards(cards, participant.cards);
+
+        heading.append(name, value, status);
+        hand.append(heading, cards);
+
+        if (participant.resultChipText) {
+          const result = document.createElement('div');
+          result.className = 'group-blackjack-chip-result';
+          result.textContent = participant.resultChipText;
+          hand.appendChild(result);
+        }
+
+        return hand;
+      }));
+      updateGroupBlackjackControls(state);
+    }
+
+    function getGroupBlackjackCopyText(state) {
+      const dealerValue = state.done ? ` (${state.dealerValue})` : '';
+      const participants = state.participants.map((participant) => {
+        const result = participant.result || getGroupBlackjackStatusLabel(participant);
+        const chipResult = participant.resultChipText ? ` / ${participant.resultChipText}` : '';
+        return `${participant.name}: ${participant.cards.join(', ')} (${participant.value}) / ${result}${chipResult}`;
+      });
+
+      return [
+        '단체 블랙잭',
+        `딜러: ${state.dealerCards.join(', ')}${dealerValue}`,
+        ...participants,
+        `상태: ${state.done ? state.result : `${state.activePlayerName} 차례`}`
+      ].join('\n');
+    }
+
+    function copyGroupBlackjackState() {
+      if (latestGroupBlackjackState) {
+        copyText(getGroupBlackjackCopyText(latestGroupBlackjackState));
+      }
+    }
+
     function updateGameFields() {
       const gameType = document.getElementById('gameType').value;
       const isBlackjack = gameType === 'blackjack';
@@ -899,22 +1230,27 @@ ${playerLabel}: ${player.name || '-'}
       const isHighLow = gameType === 'highlow';
       const isBaccarat = gameType === 'baccarat';
       const isRedBlack = gameType === 'redblack';
+      const isGroupBlackjack = gameType === 'groupblackjack';
       const isPvpBaccarat = gameType === 'pvpbaccarat';
       const isPvpBlackjack = gameType === 'pvpblackjack';
       const isPvp = isPvpBaccarat || isPvpBlackjack;
       const isRussianRoulette = gameType === 'russianroulette';
       const isFormulaHighLow = gameType === 'formulahighlow';
 
+      document.getElementById('gameSection').classList.toggle('is-group-blackjack', isGroupBlackjack);
+
       document.getElementById('rouletteFields').style.display = isRoulette ? 'block' : 'none';
       document.getElementById('highLowFields').style.display = isHighLow ? 'block' : 'none';
       document.getElementById('baccaratFields').style.display = isBaccarat ? 'block' : 'none';
       document.getElementById('redBlackFields').style.display = isRedBlack ? 'block' : 'none';
+      document.getElementById('groupBlackjackFields').style.display = isGroupBlackjack ? 'block' : 'none';
       document.getElementById('pvpFields').style.display = isPvp ? 'block' : 'none';
       document.getElementById('russianRouletteFields').style.display = isRussianRoulette ? 'block' : 'none';
       document.getElementById('formulaHighLowFields').style.display = isFormulaHighLow ? 'block' : 'none';
       document.getElementById('blackjackControls').style.display = isBlackjack ? 'block' : 'none';
-      document.getElementById('playerField').style.display = isRussianRoulette || isPvp || isFormulaHighLow ? 'none' : 'block';
+      document.getElementById('playerField').style.display = isRussianRoulette || isPvp || isGroupBlackjack || isFormulaHighLow ? 'none' : 'block';
       updatePvpControls(latestPvpState);
+      updateGroupBlackjackControls(latestGroupBlackjackState);
       formulaFinalButton.disabled = !activeFormulaHighLowSessionId;
       formulaResolveButton.disabled = !activeFormulaHighLowSessionId;
 
@@ -928,6 +1264,10 @@ ${playerLabel}: ${player.name || '-'}
 
       if (isPvp) {
         updatePvpPlayers();
+      }
+
+      if (isGroupBlackjack) {
+        updateGroupBlackjackPlayers();
       }
 
       if (isFormulaHighLow) {
@@ -1123,6 +1463,148 @@ Result: ${state.result || 'In progress'}
 Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult chips:\n${state.resultChipTexts.join('\n')}` : ''}`;
       renderPvpResultCopies(state);
       updatePvpControls(state);
+    }
+
+    function syncGroupBlackjackSetup(state) {
+      document.getElementById('gameType').value = 'groupblackjack';
+      document.getElementById('color').value = state.color;
+      document.getElementById('amount').value = String(state.bet);
+      document.getElementById('groupBlackjackParticipantCount').value = String(state.participants.length);
+      updateGameFields();
+      const selects = [...document.querySelectorAll('.group-blackjack-participant-select')];
+      state.participants.forEach((participant, index) => {
+        if (selects[index]) selects[index].value = String(participant.id);
+      });
+      updateBalanceHint();
+    }
+
+    async function restoreCurrentGroupBlackjack() {
+      try {
+        const res = await crlFetch('/api/group-blackjack/current');
+        const data = await readResponse(res);
+
+        if (!res.ok || !data.state) {
+          if (!res.ok) console.error(data.error || '단체 블랙잭 상태 복구 실패');
+          return;
+        }
+
+        mergePlayers(data.players);
+        activeGroupBlackjackSessionId = null;
+        syncGroupBlackjackSetup(data.state);
+        activeGroupBlackjackSessionId = data.state.id;
+        renderGroupBlackjackState(data.state);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+
+    async function startGroupBlackjack() {
+      if (groupBlackjackBusy || activeGroupBlackjackSessionId) {
+        return;
+      }
+
+      const participantIds = getGroupBlackjackParticipantIds();
+      const base = getBasePayload();
+      const payload = {
+        participantIds,
+        color: base.color,
+        amount: getChipAmount(base.amount)
+      };
+
+      if (!validateGroupBlackjackStart(participantIds, payload.color, payload.amount)) {
+        return;
+      }
+
+      groupBlackjackBusy = true;
+      updateGroupBlackjackControls();
+
+      try {
+        const res = await crlFetch('/api/group-blackjack/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await readResponse(res);
+
+        if (!res.ok) {
+          if (data.state) {
+            mergePlayers(data.players);
+            activeGroupBlackjackSessionId = null;
+            syncGroupBlackjackSetup(data.state);
+            activeGroupBlackjackSessionId = data.state.done ? null : data.state.id;
+            renderGroupBlackjackState(data.state);
+          }
+          alert(data.error || '단체 블랙잭을 시작하지 못했습니다.');
+          return;
+        }
+
+        activeGroupBlackjackSessionId = data.state.done ? null : data.state.id;
+        renderGroupBlackjackState(data.state);
+        renderLogs(data.logs);
+        mergePlayers(data.players);
+
+        if (data.state.done) {
+          alert(`${data.state.result}\n${data.state.resultChipTexts.join('\n')}`);
+        }
+      } catch (error) {
+        console.error(error);
+        alert('단체 블랙잭 시작 요청에 실패했습니다.');
+      } finally {
+        groupBlackjackBusy = false;
+        updateGroupBlackjackControls(latestGroupBlackjackState);
+      }
+    }
+
+    async function groupBlackjackAction(action) {
+      if (
+        groupBlackjackBusy
+        || !activeGroupBlackjackSessionId
+        || !latestGroupBlackjackState?.activePlayerId
+      ) {
+        return;
+      }
+
+      const expectedPlayerId = latestGroupBlackjackState.activePlayerId;
+      groupBlackjackBusy = true;
+      updateGroupBlackjackControls(latestGroupBlackjackState);
+
+      try {
+        const res = await crlFetch('/api/group-blackjack/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sessionId: activeGroupBlackjackSessionId,
+            playerId: expectedPlayerId,
+            action
+          })
+        });
+        const data = await readResponse(res);
+
+        if (!res.ok) {
+          if (data.state) {
+            activeGroupBlackjackSessionId = data.state.done ? null : data.state.id;
+            renderGroupBlackjackState(data.state);
+            mergePlayers(data.players);
+          }
+          alert(data.error || '단체 블랙잭을 진행하지 못했습니다.');
+          return;
+        }
+
+        renderGroupBlackjackState(data.state);
+        renderLogs(data.logs);
+        mergePlayers(data.players);
+
+        if (data.state.done) {
+          activeGroupBlackjackSessionId = null;
+          alert(`${data.state.result}\n${data.state.resultChipTexts.join('\n')}`);
+        }
+      } catch (error) {
+        console.error(error);
+        alert('단체 블랙잭 진행 요청에 실패했습니다.');
+      } finally {
+        groupBlackjackBusy = false;
+        updateGroupBlackjackControls(latestGroupBlackjackState);
+      }
     }
 
     async function startFormulaHighLow() {
@@ -1528,7 +2010,7 @@ Status: ${state.done ? state.result : 'choose Hit or Stand'}${state.resultChipTe
     }
 
     function isGroupedGameLogType(type) {
-      return ['baccarat', 'blackjack', 'russianroulette'].includes(type);
+      return ['baccarat', 'blackjack', 'groupblackjack', 'russianroulette'].includes(type);
     }
 
     function getLegacyGameLogKey(log) {
@@ -1704,6 +2186,10 @@ Status: ${state.done ? state.result : 'choose Hit or Stand'}${state.resultChipTe
         return '블랙잭 게임';
       }
 
+      if (type === 'groupblackjack') {
+        return '단체 블랙잭';
+      }
+
       if (type === 'russianroulette') {
         return '라운드 진행';
       }
@@ -1820,7 +2306,34 @@ Status: ${state.done ? state.result : 'choose Hit or Stand'}${state.resultChipTe
       });
     }
 
-    loadPlayers();
+    document.addEventListener('keydown', (event) => {
+      if (
+        document.getElementById('gameType').value !== 'groupblackjack'
+        || event.repeat
+        || event.isComposing
+        || event.ctrlKey
+        || event.altKey
+        || event.metaKey
+        || event.target?.matches('input, select, textarea')
+      ) {
+        return;
+      }
+
+      const button = {
+        h: groupBlackjackHitButton,
+        s: groupBlackjackStandButton,
+        n: groupBlackjackStartButton
+      }[event.key.toLowerCase()];
+
+      if (!button || button.disabled) {
+        return;
+      }
+
+      event.preventDefault();
+      button.click();
+    });
+
+    loadPlayers().then(restoreCurrentGroupBlackjack).catch(console.error);
     loadLogs();
     updateGameFields();
   </script>

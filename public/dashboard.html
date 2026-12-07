@@ -286,7 +286,7 @@
     }
 
     function isGroupedGameLogType(type) {
-      return ['baccarat', 'blackjack', 'russianroulette'].includes(type);
+      return ['baccarat', 'blackjack', 'groupblackjack', 'russianroulette'].includes(type);
     }
 
     function getLegacyGameLogKey(log) {
@@ -460,6 +460,10 @@
 
       if (type === 'blackjack') {
         return '블랙잭 게임';
+      }
+
+      if (type === 'groupblackjack') {
+        return '단체 블랙잭';
       }
 
       if (type === 'russianroulette') {
