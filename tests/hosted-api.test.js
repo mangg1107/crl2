@@ -142,6 +142,7 @@ test('an RLCM response waits for the hosted lock transaction to finish', async (
 test('the hosted API settles PvP and six-player blackjack from persisted Sheets state', async () => {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   const atomicBatches = [];
+  let readRequests = 0;
   let rejectNextBatch = false;
   const tables = {
     '설정': [['key', 'value'], ['lastGameLimitResetDate', today]],
@@ -155,6 +156,7 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
       [5, 'E', 'E', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3],
       [6, 'F', 'F', 20, 0, 0, 0, 0, 3, 3, 3, 3, 3]
     ],
+    '칩가치': [['color', 'value'], ['red', 1], ['blue', 2], ['green', 3], ['yellow', 4], ['white', 5]],
     '게임배율': [['key', 'payout', 'description'], ['blackjack', 1.2, '블랙잭']],
     '로그': [['id', 'type', 'text', 'publicText', 'createdAt', 'groupId']],
     'PVP세션': [['id', 'gameType', 'playerOneId', 'playerTwoId', 'color', 'bet', 'deck', 'shoe',
@@ -177,6 +179,7 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
   }
   const sheets = { spreadsheets: {
     async get() {
+      readRequests += 1;
       return { data: { sheets: Object.keys(tables)
         .map(title => ({ properties: { title, sheetId: sheetIds.get(title) } })) } };
     },
@@ -199,8 +202,14 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
       }
     },
     values: {
-      async get({ range }) { return { data: { values: read(range) } }; },
-      async batchGet({ ranges }) { return { data: { valueRanges: ranges.map(range => ({ values: read(range) })) } }; },
+      async get({ range }) {
+        readRequests += 1;
+        return { data: { values: read(range) } };
+      },
+      async batchGet({ ranges }) {
+        readRequests += 1;
+        return { data: { valueRanges: ranges.map(range => ({ values: read(range) })) } };
+      },
       async append({ range, requestBody }) {
         const { rows } = cells(range);
         rows.push(requestBody.values[0]);
@@ -240,6 +249,27 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
   }
   assert.equal(atomicBatches.length, 6);
 
+  const firstPlayersResponse = await request(app, '/api/players');
+  assert.equal(firstPlayersResponse.status, 200);
+  const firstPlayers = JSON.parse(firstPlayersResponse.data.split('\r\n\r\n')[1]);
+  assert.equal(firstPlayers.find((player) => player.id === 6).name, 'F');
+  tables['플레이어'][6][1] = 'F updated externally';
+  const readsBeforeSecondPlayers = readRequests;
+  const secondPlayersResponse = await request(app, '/api/players');
+  assert.equal(secondPlayersResponse.status, 200);
+  assert(readRequests - readsBeforeSecondPlayers <= 1,
+    `warm players request used ${readRequests - readsBeforeSecondPlayers} Sheets reads`);
+  const secondPlayers = JSON.parse(secondPlayersResponse.data.split('\r\n\r\n')[1]);
+  assert.equal(secondPlayers.find((player) => player.id === 6).name, 'F updated externally');
+  tables['플레이어'][6][1] = 'F';
+
+  const firstLogsResponse = await request(app, '/api/logs?limit=100');
+  assert.equal(firstLogsResponse.status, 200);
+  const readsBeforeCachedLogs = readRequests;
+  const secondLogsResponse = await request(app, '/api/logs?limit=100');
+  assert.equal(secondLogsResponse.status, 200);
+  assert.equal(readRequests - readsBeforeCachedLogs, 0);
+
   const tooFew = await request(app, '/api/group-blackjack/start', {
     method: 'POST', body: { participantIds: [1], color: 'red', amount: 5 }
   });
@@ -257,9 +287,12 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
   const originalRandom = Math.random;
   Math.random = () => 0;
   try {
+    const readsBeforeGroupStart = readRequests;
     const opened = await post('/api/group-blackjack/start', {
       participantIds: [1, 2, 3, 4, 5, 6], color: 'red', amount: 5
     });
+    assert(readRequests - readsBeforeGroupStart <= 5,
+      `group start used ${readRequests - readsBeforeGroupStart} Sheets reads`);
     assert.equal(opened.state.participants.length, 6);
     assert.equal(opened.state.activePlayerId, 1);
     assert.deepEqual(opened.state.dealerCards, ['S-7', 'HIDDEN']);
@@ -272,8 +305,11 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
     assert.equal(persistedStates.length, 6);
     assert.deepEqual(persistedStates[0].cards, ['S-A', 'S-8']);
 
+    const readsBeforeCurrent = readRequests;
     const currentResponse = await request(app, '/api/group-blackjack/current');
     assert.equal(currentResponse.status, 200);
+    assert(readRequests - readsBeforeCurrent <= 2,
+      `group current used ${readRequests - readsBeforeCurrent} Sheets reads`);
     const current = JSON.parse(currentResponse.data.split('\r\n\r\n')[1]);
     assert.equal(current.state.id, opened.state.id);
     assert.deepEqual(current.state.dealerCards, ['S-7', 'HIDDEN']);
@@ -297,9 +333,12 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
 
     let state = opened.state;
     for (let playerId = 1; playerId <= 6; playerId += 1) {
+      const readsBeforeAction = readRequests;
       const action = await post('/api/group-blackjack/action', {
         sessionId: opened.state.id, playerId, action: playerId === 1 ? 'hit' : 'stand'
       });
+      assert(readRequests - readsBeforeAction <= 3,
+        `group action used ${readRequests - readsBeforeAction} Sheets reads`);
       state = action.state;
       if (playerId === 1) {
         assert.equal(state.participants[0].value, 21);
