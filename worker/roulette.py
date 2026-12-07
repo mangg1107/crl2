@@ -130,8 +130,8 @@ def _parse_standard_body(body):
     else:
         compact = re.sub(r"\s+", "", target).casefold()
         aliases = {
-            ("color", "red"): ("빨강", "빨간색", "레드", "red"),
-            ("color", "black"): ("검정", "검은색", "블랙", "black"),
+            ("color", "red"): ("빨강", "빨간색", "레드", "루즈", "red", "rouge"),
+            ("color", "black"): ("검정", "검은색", "블랙", "느와르", "누아르", "black", "noir"),
             ("parity", "even"): ("짝수", "짝", "이븐", "even"),
             ("parity", "odd"): ("홀수", "홀", "오드", "odd"),
             ("size", "small"): ("스몰", "작은수", "small"),

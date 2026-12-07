@@ -178,6 +178,14 @@ test('roulette accepts up to four distinct numbers and uses exact truncated payo
   assert.equal(settleRoulette(3, rouletteNumbers('column', '3'), () => 36).delta, 6);
   assert.equal(settleRoulette(4, rouletteNumbers('red'), () => 7).delta, 4);
   assert.equal(settleRoulette(4, rouletteNumbers('even'), () => 0).delta, -4);
+  assert.deepEqual(rouletteNumbers('루즈'), rouletteNumbers('red'));
+  assert.deepEqual(rouletteNumbers('느와르'), rouletteNumbers('black'));
+  assert.deepEqual(rouletteNumbers('이븐'), rouletteNumbers('even'));
+  assert.deepEqual(rouletteNumbers('짝수'), rouletteNumbers('even'));
+  assert.deepEqual(rouletteNumbers('짝'), rouletteNumbers('even'));
+  assert.deepEqual(rouletteNumbers('오드'), rouletteNumbers('odd'));
+  assert.deepEqual(rouletteNumbers('홀수'), rouletteNumbers('odd'));
+  assert.deepEqual(rouletteNumbers('홀'), rouletteNumbers('odd'));
   assert.equal(settleRoulette(0, [17], () => 17).delta, 0);
   assert.throws(() => rouletteNumbers('number', '1, 2, 3, 4, 5'), /1~4개/);
   assert.throws(() => rouletteNumbers('number', '00'), /0~36/);
