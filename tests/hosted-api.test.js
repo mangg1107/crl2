@@ -5,6 +5,7 @@ const { Duplex } = require('node:stream');
 const { test } = require('node:test');
 const { createHostedApi } = require('../lib/hosted-api');
 const { createPostgresLock } = require('../lib/postgres-lock');
+const { createApiApp } = require('../lib/rlcm');
 
 async function request(app, url, { method = 'GET', headers = {}, body } = {}) {
   const chunks = [];
@@ -48,6 +49,49 @@ test('hosted operator APIs are public without a login', async () => {
   const publicStatus = await request(app, '/api/crl/status', { headers: { origin: 'https://other.example' } });
   assert.equal(publicStatus.status, 200);
   assert.equal((await request(app, '/api/debug/env')).status, 404);
+});
+
+test('hosted settlement requires a shared database lock', async () => {
+  const app = createHostedApi({ env, sheets: {} });
+  const response = await request(app, '/api/players');
+  assert.equal(response.status, 503);
+  assert.match(response.data, /DATABASE_URL/);
+});
+
+test('the direct game endpoint rejects unknown games before touching Sheets', async () => {
+  const app = createHostedApi({ env, sheets: {}, lock: (_id, operation) => operation() });
+  const response = await request(app, '/api/game', {
+    method: 'POST',
+    body: { gameType: 'custom', playerId: 1, color: 'red', amount: 1, multiplier: 999 }
+  });
+  assert.equal(response.status, 400);
+  assert.match(response.data, /지원하지 않는 게임/);
+});
+
+test('the game payout sheet is created and seeded on first use', async () => {
+  let payoutSheetExists = false;
+  let payoutRows = [];
+  const sheets = { spreadsheets: {
+    async get() {
+      return { data: { sheets: payoutSheetExists
+        ? [{ properties: { title: '게임배율', sheetId: 9 } }]
+        : [] } };
+    },
+    async batchUpdate({ requestBody }) {
+      assert.equal(requestBody.requests[0].addSheet.properties.title, '게임배율');
+      payoutSheetExists = true;
+    },
+    values: {
+      async get() { return { data: { values: structuredClone(payoutRows) } }; },
+      async update({ requestBody }) { payoutRows = structuredClone(requestBody.values); }
+    }
+  } };
+  const payouts = await createApiApp({ sheets, spreadsheetId: 'sheet' }).bandContext.loadGamePayouts();
+  assert.equal(payoutSheetExists, true);
+  assert.equal(payouts['roulette.number.1'], 40);
+  assert.equal(payouts['baccarat.tie'], 10);
+  assert.equal(payoutRows[0][0], 'key');
+  assert(payoutRows.length > 10);
 });
 
 test('worker token protects internal routes and reaches settlement', async () => {
@@ -97,6 +141,8 @@ test('an RLCM response waits for the hosted lock transaction to finish', async (
 
 test('the hosted API starts and settles PvP card games from persisted Sheets state', async () => {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const atomicBatches = [];
+  let rejectNextBatch = false;
   const tables = {
     '설정': [['key', 'value'], ['lastGameLimitResetDate', today]],
     '플레이어': [
@@ -110,6 +156,9 @@ test('the hosted API starts and settles PvP card games from persisted Sheets sta
       'playerOneCards', 'playerTwoCards', 'playerOneAction', 'playerTwoAction', 'turn', 'done',
       'winnerKey', 'result', 'updatedAt']]
   };
+  const sheetIds = new Map(Object.keys(tables).map((title, index) => [title, index + 1]));
+  const sheetTitle = (sheetId) => [...sheetIds].find(([, id]) => id === sheetId)?.[0];
+  const cellValue = (cell) => Object.values(cell.userEnteredValue || {})[0] ?? '';
   function cells(range) {
     const [, title, start, from, end, to] = /^'([^']+)'!([A-Z])(\d*):([A-Z])(\d*)$/.exec(range);
     return { rows: tables[title], from: Number(from || 1) - 1, to: to ? Number(to) : undefined,
@@ -120,7 +169,28 @@ test('the hosted API starts and settles PvP card games from persisted Sheets sta
     return rows.slice(from, to).map(row => row.slice(start, end));
   }
   const sheets = { spreadsheets: {
-    async get() { return { data: { sheets: Object.keys(tables).map(title => ({ properties: { title } })) } }; },
+    async get() {
+      return { data: { sheets: Object.keys(tables)
+        .map(title => ({ properties: { title, sheetId: sheetIds.get(title) } })) } };
+    },
+    async batchUpdate({ requestBody }) {
+      if (rejectNextBatch) {
+        rejectNextBatch = false;
+        throw new Error('atomic batch rejected');
+      }
+      atomicBatches.push(requestBody.requests);
+      for (const request of requestBody.requests) {
+        if (request.updateCells) {
+          const { start, rows } = request.updateCells;
+          const table = tables[sheetTitle(start.sheetId)];
+          table[start.rowIndex] = rows[0].values.map(cellValue);
+        }
+        if (request.appendCells) {
+          tables[sheetTitle(request.appendCells.sheetId)]
+            .push(request.appendCells.rows[0].values.map(cellValue));
+        }
+      }
+    },
     values: {
       async get({ range }) { return { data: { values: read(range) } }; },
       async batchGet({ ranges }) { return { data: { valueRanges: ranges.map(range => ({ values: read(range) })) } }; },
@@ -161,6 +231,28 @@ test('the hosted API starts and settles PvP card games from persisted Sheets sta
     assert.equal(tables['플레이어'][1][3] + tables['플레이어'][2][3], 40);
     if (!amount) assert.deepEqual(tables['플레이어'].slice(1).map(row => row[3]), [20, 20]);
   }
+  assert.equal(atomicBatches.length, 6);
+  assert(atomicBatches.every((requests) => requests.length >= 2));
+  assert(atomicBatches.every((requests) => requests.some((request) => request.appendCells?.sheetId === sheetIds.get('로그'))));
+  const clearedSessions = atomicBatches.flat().filter((request) =>
+    request.updateCells?.start.sheetId === sheetIds.get('PVP세션')
+    && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue')));
+  assert.equal(clearedSessions.length, 2);
+
+  const beforeRejectedSettlement = structuredClone(tables);
+  rejectNextBatch = true;
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  let rejected;
+  try {
+    rejected = await request(app, '/api/pvp-blackjack/start', {
+      method: 'POST', body: { playerId: 1, opponentId: 2, color: 'red', amount: 1 }
+    });
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.equal(rejected.status, 500);
+  assert.deepEqual(tables, beforeRejectedSettlement);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {

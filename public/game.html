@@ -66,14 +66,14 @@
         <label>Roulette bet type</label>
         <select id="rouletteBetType" onchange="updateRouletteDetailInput()">
           <option value="number">Number (1~4개)</option>
-          <option value="dozen">Dozen (2.2:1)</option>
-          <option value="column">Column (2.2:1)</option>
-          <option value="red">Red (1.2:1)</option>
-          <option value="black">Black (1.2:1)</option>
-          <option value="even">Even (1.2:1)</option>
-          <option value="odd">Odd (1.2:1)</option>
-          <option value="low">1-18 (1.2:1)</option>
-          <option value="high">19-36 (1.2:1)</option>
+          <option value="dozen">Dozen</option>
+          <option value="column">Column</option>
+          <option value="red">Red</option>
+          <option value="black">Black</option>
+          <option value="even">Even</option>
+          <option value="odd">Odd</option>
+          <option value="low">1-18</option>
+          <option value="high">19-36</option>
         </select>
       </div>
 
@@ -101,7 +101,7 @@
         </select>
       </div>
 
-      <div class="hint">승리 1.2:1 / 7은 베팅금 반환</div>
+      <div class="hint">배율은 게임배율 시트 기준 / 7은 베팅금 반환</div>
       <button type="button" onclick="playGame()">Draw high-low card</button>
     </div>
 
@@ -109,9 +109,9 @@
       <div class="form-row">
         <label>Baccarat side</label>
         <select id="baccaratSide">
-          <option value="PLAYER">PLAYER (1.2:1)</option>
-          <option value="BANKER">BANKER (1:1)</option>
-          <option value="TIE">TIE (10:1)</option>
+          <option value="PLAYER">PLAYER</option>
+          <option value="BANKER">BANKER</option>
+          <option value="TIE">TIE</option>
         </select>
       </div>
 
@@ -131,7 +131,7 @@
         </select>
       </div>
 
-      <div class="hint">승리 1.2:1</div>
+      <div class="hint">배율은 게임배율 시트 기준</div>
       <button type="button" onclick="playGame()">Draw red/black</button>
     </div>
 
@@ -198,27 +198,8 @@
       <pre id="formulaHighLowState">No Combination Betting in progress.</pre>
     </div>
 
-    <div id="normalGameFields">
-      <div class="form-row">
-        <label>Multiplier</label>
-        <input id="multiplier" type="number" min="1" step="0.1" value="2" />
-      </div>
-
-      <div class="form-row">
-        <label>Pick / action</label>
-        <input id="extra1" type="text" />
-      </div>
-
-      <div class="form-row">
-        <label>Result / card</label>
-        <input id="extra2" type="text" />
-      </div>
-
-      <button type="button" onclick="playGame()">Resolve once</button>
-    </div>
-
     <div id="blackjackControls" style="display:none;">
-      <div class="hint">판마다 52장 덱 사용 · 승리 1.2:1 · 무승부는 베팅금 반환</div>
+      <div class="hint">판마다 52장 덱 사용 · 배율은 게임배율 시트 기준 · 무승부는 베팅금 반환</div>
       <button type="button" onclick="startBlackjack()">Start blackjack</button>
       <button id="hitButton" type="button" onclick="blackjackAction('hit')" disabled>Hit</button>
       <button id="standButton" type="button" onclick="blackjackAction('stand')" disabled>Stand</button>
@@ -820,7 +801,7 @@
 
       textLabel.textContent = '번호 (0~36)';
       textWrap.style.display = 'block';
-      hint.textContent = '중복 없이 1~4개 선택 · 1개 40:1 / 2개 20:1 / 3개 13:1 / 4개 9:1';
+      hint.textContent = '중복 없이 1~4개 선택 · 배율은 게임배율 시트 기준';
     }
 
     function getSelectedPvpGameType() {
@@ -931,7 +912,6 @@ ${playerLabel}: ${player.name || '-'}
       document.getElementById('pvpFields').style.display = isPvp ? 'block' : 'none';
       document.getElementById('russianRouletteFields').style.display = isRussianRoulette ? 'block' : 'none';
       document.getElementById('formulaHighLowFields').style.display = isFormulaHighLow ? 'block' : 'none';
-      document.getElementById('normalGameFields').style.display = isBlackjack || isRoulette || isHighLow || isBaccarat || isRedBlack || isPvp || isRussianRoulette || isFormulaHighLow ? 'none' : 'block';
       document.getElementById('blackjackControls').style.display = isBlackjack ? 'block' : 'none';
       document.getElementById('playerField').style.display = isRussianRoulette || isPvp || isFormulaHighLow ? 'none' : 'block';
       updatePvpControls(latestPvpState);
@@ -996,7 +976,7 @@ ${playerLabel}: ${player.name || '-'}
             ? document.getElementById('baccaratSide').value
             : isRedBlack
               ? document.getElementById('redBlackChoice').value
-        : document.getElementById('extra1').value;
+        : '';
       const extra2 = isRoulette
         ? getRouletteDetail()
         : isHighLow
@@ -1005,7 +985,7 @@ ${playerLabel}: ${player.name || '-'}
             ? ''
             : isRedBlack
               ? ''
-        : document.getElementById('extra2').value;
+        : '';
 
       const res = await crlFetch('/api/game', {
         method: 'POST',
@@ -1013,7 +993,6 @@ ${playerLabel}: ${player.name || '-'}
         body: JSON.stringify({
           ...payload,
           gameType,
-          multiplier: Number(document.getElementById('multiplier').value),
           extra: {
             pick: extra1,
             detail: extra2,

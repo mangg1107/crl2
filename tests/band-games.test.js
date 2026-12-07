@@ -12,6 +12,22 @@ function fixture() {
     { id: 1, name: 'A', red: 20, blue: 10, green: 2, _rowNumber: 2 },
     { id: 2, name: 'B', red: 40, blue: 10, green: 2, _rowNumber: 3 }
   ];
+  const payoutRows = [
+    ['key', 'payout', 'description'],
+    ['roulette.number.1', 40, '룰렛 번호 1개'],
+    ['roulette.number.2', 20, '룰렛 번호 2개'],
+    ['roulette.number.3', 13, '룰렛 번호 3개'],
+    ['roulette.number.4', 9, '룰렛 번호 4개'],
+    ['roulette.dozen', 2.2, '룰렛 더즌'],
+    ['roulette.column', 2.2, '룰렛 컬럼'],
+    ['roulette.outside', 1.2, '룰렛 외부'],
+    ['highlow', 1.2, '하이로우'],
+    ['baccarat.player', 1.2, '바카라 플레이어'],
+    ['baccarat.banker', 1, '바카라 뱅커'],
+    ['baccarat.tie', 10, '바카라 타이'],
+    ['blackjack', 1.2, '블랙잭'],
+    ['redblack', 1.2, '레드블랙']
+  ];
   let gameSheet;
   let loseResponse = false;
   let rejectWrite = false;
@@ -19,7 +35,7 @@ function fixture() {
     spreadsheets: {
       async get() {
         const properties = [{ title: '플레이어', sheetId: 1 }, { title: '로그', sheetId: 2 },
-          { title: '칩가치', sheetId: 3 }];
+          { title: '칩가치', sheetId: 3 }, { title: '게임배율', sheetId: 4 }];
         if (gameSheet !== undefined) properties.push({ title: 'BAND 게임', sheetId: gameSheet });
         return { data: { sheets: properties.map(item => ({ properties: item })) } };
       },
@@ -57,6 +73,7 @@ function fixture() {
           if (range === "'칩가치'!A:B") {
             return { data: { values: [['color', 'value'], ['red', 1.5], ['blue', 3], ['green', 5]] } };
           }
+          if (range === "'게임배율'!A:C") return { data: { values: structuredClone(payoutRows) } };
           assert.equal(range, "'BAND 게임'!A:H");
           return { data: { values: structuredClone(rows) } };
         }
@@ -67,11 +84,15 @@ function fixture() {
   const core = {
     ...base,
     async loadPlayer(id) { return people.find(player => player.id === id); },
-    async ensureLogSheetHeader() {}
+    async ensureLogSheetHeader() {},
+    createBlackjackDeck() {
+      return ['H-7', 'D-Q', 'H-A', 'C-7', 'S-2', 'D-3', 'C-4', 'H-5'];
+    },
+    drawBlackjackCard(deck) { return deck.shift(); }
   };
   const slot = index => index.toString(16).padStart(64, '0');
   const command = (games, index, author, input) => games.handle({ key: slot(index), author, command: input });
-  return { people, logs, games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
+  return { people, logs, payoutRows, games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
     loseNextResponse: () => { loseResponse = true; },
     rejectNextWrite: () => { rejectWrite = true; } };
 }
@@ -80,7 +101,6 @@ test('two players can interleave blackjack turns and settle independently after 
   const { games, reopen, people, command, logs } = fixture();
   await games.bind({ bandName: '가', playerId: 1, color: 'red' });
   await games.bind({ bandName: '나', playerId: 2, color: 'red' });
-  assert.match((await command(games, 1, '가', { game: 'blackjack', amount: 10 })).reply, /먼저 확인/);
   await command(games, 2, '가', { action: 'verify' });
   await command(games, 3, '나', { action: 'verify' });
   const first = await command(games, 4, '가', { game: 'blackjack', amount: 10 });
@@ -124,7 +144,6 @@ test('BAND conversion uses current web rates and transfers both balances once af
   const { games, reopen, people, command, logs, loseNextResponse, rejectNextWrite } = fixture();
   await games.bind({ bandName: '가', playerId: 1, color: 'blue' });
   const exchange = { action: 'convert', fromColor: 'red', toColor: 'green', amount: 5 };
-  assert.match((await command(games, 1, '가', exchange)).reply, /먼저 확인/);
   await command(games, 2, '가', { action: 'verify' });
   for (const [index, invalid, error] of [
     [3, { amount: 0 }, /1 이상/],
@@ -164,6 +183,18 @@ test('roulette accepts up to four distinct numbers and uses exact truncated payo
   assert.throws(() => rouletteNumbers('number', '00'), /0~36/);
   assert.throws(() => settleRoulette(1, [5, 5], () => 5), /중복 없이/);
   assert.equal(payoutChips(7, 1.2), 8);
+});
+
+test('BAND roulette reads its payout from the game payout sheet', async () => {
+  const { games, people, payoutRows, command } = fixture();
+  payoutRows.find((row) => row[0] === 'roulette.number.1')[1] = 7;
+  await games.bind({ bandName: '가', playerId: 1 });
+  const result = await command(games, 1, '가', { game: 'roulette', amount: 2, numbers: [17] });
+  assert.match(result.reply, /당첨 번호 17/);
+  assert.equal(people[0].red, 34);
+  payoutRows.find((row) => row[0] === 'roulette.number.1')[1] = 1.25;
+  await command(games, 2, '가', { game: 'roulette', amount: 2, numbers: [17] });
+  assert.equal(people[0].red, 114, 'invalid payout values fall back to the server default');
 });
 
 test('BAND baccarat stays pending for 0–7 and pays once when the player makes a choice', async t => {
