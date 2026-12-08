@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: light;
-  --bg: #f7f7f7;
+  --bg: #f6f6f6;
   --surface: #fff;
   --surface-2: #f2f2f2;
   --surface-3: #e9e9e9;
@@ -59,11 +59,12 @@
   display: flex;
   align-items: center;
   padding: 0 1px;
-  min-height: 57px;
+  min-height: 54px;
   border-bottom: 2px solid transparent;
   color: var(--text-3);
   font-size: 13px;
   white-space: nowrap;
+  transition: color .15s;
 }
 
 .nav-links a:hover,

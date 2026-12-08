@@ -46,7 +46,7 @@ body {
 }
 
 .workspace > h1, .page-heading {
-  margin: 40px 0 22px;
+  margin: 36px 0 20px;
 }
 
 .page-actions {
@@ -69,14 +69,16 @@ body {
 }
 
 h1 {
-  font-size: clamp(25px, 4vw, 34px);
+  font-size: clamp(24px, 3.4vw, 30px);
   line-height: 1.25;
-  letter-spacing: -.04em;
+  letter-spacing: -.035em;
+  font-weight: 650;
 }
 
 h2 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 650;
+  letter-spacing: -.02em;
   margin-bottom: 12px;
 }
 
@@ -96,7 +98,7 @@ h2 {
 
 #logCount {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-3);
 }
 
@@ -113,13 +115,22 @@ select {
   min-width: 180px;
   max-width: 100%;
   min-height: var(--touch-min);
-  outline: none;
   transition: border-color 0.15s;
+}
+
+input:hover:enabled,
+select:hover:enabled {
+  border-color: var(--text-2);
 }
 
 input:focus,
 select:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text);
+}
+
+input:disabled,
+select:disabled {
+  background: var(--surface-2);
 }
 
 input::placeholder {
@@ -129,10 +140,10 @@ input::placeholder {
 /* ── Buttons ── */
 button {
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--surface);
   border: 1px solid var(--accent);
   border-radius: var(--radius);
   padding: 10px 20px;
@@ -153,7 +164,7 @@ button:active:enabled {
   background: #000;
 }
 
-button:disabled { cursor: default; opacity: .55; }
+button:disabled { cursor: default; opacity: .5; }
 
 button + button {
   margin-left: 6px;
@@ -196,12 +207,10 @@ table:not(.table-wrapper table) {
 
 th {
   background: var(--surface-2);
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
   padding: 12px 14px;
   border-bottom: 1px solid var(--border);
   text-align: center;
@@ -254,7 +263,6 @@ textarea {
   width: 100%;
   height: 160px;
   resize: vertical;
-  outline: none;
   margin-bottom: 24px;
   transition: border-color 0.15s;
   line-height: 1.7;
@@ -262,7 +270,7 @@ textarea {
 }
 
 textarea:focus {
-  border-color: var(--border-strong);
+  border-color: var(--text);
 }
 
 /* ── Section ── */
@@ -276,7 +284,7 @@ textarea:focus {
 }
 
 .game-workspace {
-  --game-radius: 18px;
+  --game-radius: var(--radius);
   font-size: 1rem;
 }
 
@@ -286,8 +294,7 @@ textarea:focus {
   justify-content: space-between;
   gap: 28px;
   max-width: 920px;
-  margin: 42px 0 22px;
-  padding: 8px 2px;
+  margin: 36px 0 20px;
 }
 
 .game-page-hero h1 {
@@ -305,24 +312,21 @@ textarea:focus {
 .game-console-caption,
 .game-console-step {
   color: var(--text-3);
-  font: 600 .7rem/1.4 var(--mono);
-  letter-spacing: .13em;
+  font: 600 .75rem/1.4 var(--sans);
 }
 
 .game-page-mark {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   flex: 0 0 auto;
-  width: 82px;
-  height: 82px;
-  padding: 12px;
-  border-radius: 22px;
+  width: 64px;
+  height: 64px;
+  padding: 10px;
+  border-radius: var(--radius);
   background: var(--text);
   color: #fff;
-  box-shadow: 0 14px 30px rgb(0 0 0 / 12%);
-  font: 500 1.15rem/1 var(--sans);
+  font: 500 1rem/1 var(--sans);
   place-items: center;
-  transform: rotate(2deg);
 }
 
 .game-page-mark span:nth-child(2),
@@ -337,21 +341,11 @@ textarea:focus {
   justify-content: space-between;
   gap: 22px;
   max-width: 920px;
-  margin-bottom: 18px;
-  padding: 18px 20px 18px 24px;
-  overflow: hidden;
-  border: 1px solid #dfe4e1;
+  margin-bottom: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
   border-radius: var(--game-radius);
-  background: linear-gradient(135deg, #fbfdfc 0%, #f2f7f4 100%);
-  box-shadow: 0 8px 24px rgb(30 60 44 / 6%);
-}
-
-.game-results-setting::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 4px;
-  background: #68a481;
-  content: '';
+  background: var(--surface);
 }
 
 .game-results-setting h2,
@@ -365,7 +359,7 @@ textarea:focus {
 }
 
 .game-setting-kicker {
-  color: #4f7d64;
+  color: var(--text-3);
 }
 
 .game-results-setting p {
@@ -383,9 +377,8 @@ textarea:focus {
 
 .game-results-setting-actions button {
   min-width: 112px;
-  border-radius: 999px;
-  font-size: .78rem;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 9%);
+  border-radius: var(--radius);
+  font-size: .8rem;
 }
 
 .game-results-setting-status {
@@ -396,9 +389,9 @@ textarea:focus {
   padding: 7px 11px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: rgb(255 255 255 / 72%);
+  background: var(--surface);
   color: var(--text-3);
-  font: 700 .72rem/1.2 var(--mono);
+  font: 600 .75rem/1.2 var(--sans);
 }
 
 .game-results-setting-status::before {
@@ -411,12 +404,12 @@ textarea:focus {
 
 .game-results-setting-status.is-on {
   border-color: #a9cfb8;
-  color: #276343;
+  color: #1a6b43;
 }
 
 .game-results-setting-status.is-on::before {
   background: #3f9a67;
-  box-shadow: 0 0 0 3px rgb(63 154 103 / 13%);
+  box-shadow: 0 0 0 3px rgb(63 154 103 / 15%);
 }
 
 .game-results-setting-status.is-off {
@@ -428,9 +421,8 @@ textarea:focus {
   max-width: 920px;
   padding: 0;
   overflow: hidden;
-  border-color: #d5d5d5;
+  border-color: var(--border);
   border-radius: var(--game-radius);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 7%);
 }
 
 .game-console-head {
@@ -438,7 +430,7 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 17px 22px;
+  padding: 14px 20px;
   background: var(--text);
   color: #fff;
 }
@@ -458,21 +450,21 @@ textarea:focus {
   width: 28px;
   height: 28px;
   border: 1px solid rgb(255 255 255 / 25%);
-  border-radius: 9px;
+  border-radius: var(--radius);
   color: #fff;
   place-items: center;
 }
 
 .game-console-caption {
-  color: rgb(255 255 255 / 55%);
-  font-size: .64rem;
+  color: rgb(255 255 255 / 60%);
+  font-size: .72rem;
 }
 
 .game-setup-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 18px;
-  padding: 24px 24px 4px;
+  padding: 22px 24px 4px;
 }
 
 .game-console .form-row {
@@ -482,16 +474,15 @@ textarea:focus {
 .game-console .form-row label {
   margin-bottom: 7px;
   font-size: .78rem;
-  letter-spacing: .01em;
 }
 
 .game-console input,
 .game-console select {
-  min-height: 48px;
-  border-color: #d7d7d7;
-  border-radius: 12px;
-  background-color: #fbfbfb;
-  transition: border-color .15s, box-shadow .15s, background .15s;
+  min-height: 46px;
+  border-color: var(--border-strong);
+  border-radius: var(--radius);
+  background-color: var(--surface);
+  transition: border-color .15s, box-shadow .15s;
 }
 
 .game-console select {
@@ -504,27 +495,26 @@ textarea:focus {
 
 .game-console input:focus,
 .game-console select:focus {
-  border-color: #777;
-  background-color: #fff;
-  box-shadow: 0 0 0 3px rgb(23 23 23 / 7%);
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px rgb(23 23 23 / 8%);
 }
 
 .game-console > #balanceHint {
   margin: 0 24px;
   padding: 11px 13px;
-  border: 1px solid #e4e4e4;
-  border-radius: 11px;
-  background: #f7f7f7;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
   color: var(--text-2);
-  font-size: .75rem;
+  font-size: .8rem;
 }
 
 .game-stage {
   margin: 18px 24px 24px;
-  padding: 22px;
-  border: 1px solid #e1e1e1;
-  border-radius: 15px;
-  background: linear-gradient(180deg, #fafafa 0%, #f6f6f6 100%);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
 }
 
 .game-stage > div > .hint:first-child {
@@ -532,14 +522,13 @@ textarea:focus {
 }
 
 .game-stage button {
-  border-radius: 11px;
-  box-shadow: 0 5px 12px rgb(0 0 0 / 8%);
+  border-radius: var(--radius);
 }
 
 .game-stage pre,
 .game-stage .pvp-turn-banner {
-  border-radius: 12px;
-  background: #fff;
+  border-radius: var(--radius);
+  background: var(--surface);
 }
 
 .game-log-section {
@@ -558,7 +547,7 @@ textarea:focus {
 
 .game-log-heading h2 {
   margin: 3px 0 0;
-  font-size: 1.15rem;
+  font-size: 1.05rem;
 }
 
 .game-log-heading > span {
@@ -567,8 +556,7 @@ textarea:focus {
 }
 
 .game-log-section .log-item {
-  border-radius: 14px;
-  box-shadow: 0 6px 18px rgb(0 0 0 / 4%);
+  border-radius: var(--radius);
 }
 
 @media (max-width: 680px) {
@@ -843,12 +831,10 @@ textarea:focus {
 
 /* ── Badge ── */
 .badge {
-  font-family: var(--mono);
-  font-size: 9px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-3);
+  font-family: var(--sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-2);
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius);
