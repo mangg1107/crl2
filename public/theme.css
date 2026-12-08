@@ -83,24 +83,7 @@ h2 {
   margin-bottom: 20px;
 }
 
-.page-header-copy { min-width: 0; }
-
-.page-eyebrow {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-3);
-  font-size: 11px;
-  font-weight: 650;
-  line-height: 1.4;
-  letter-spacing: .08em;
-}
-
-.page-header p {
-  max-width: 640px;
-  margin-top: 7px;
-  color: var(--text-3);
-  font-size: 13px;
-}
+.page-header-actions-only { justify-content: flex-end; }
 
 .page-header-actions {
   display: flex;
