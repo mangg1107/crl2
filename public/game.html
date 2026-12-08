@@ -23,6 +23,17 @@
   <main class="frame workspace">
   <h1>웹 게임</h1>
 
+  <section class="game-results-setting" aria-labelledby="gameResultsSettingTitle">
+    <div>
+      <h2 id="gameResultsSettingTitle">게임 결과 Sheets 반영</h2>
+      <p id="gameResultsSettingDescription">현재 설정을 확인하고 있습니다.</p>
+    </div>
+    <div class="game-results-setting-actions">
+      <span id="gameResultsSettingStatus" class="game-results-setting-status" role="status">확인 중</span>
+      <button id="gameResultsSettingButton" type="button" onclick="toggleGameResultsSetting()" disabled>설정 불러오는 중</button>
+    </div>
+  </section>
+
   <div id="gameSection" class="section">
     <div id="playerField" class="form-row">
       <label>Player</label>
@@ -241,6 +252,9 @@
     let groupBlackjackBusy = false;
     let pendingGroupBlackjackRequest = null;
     let activeFormulaHighLowSessionId = null;
+    let gameResultsEnabled = null;
+    let gameResultsSettingBusy = false;
+    let gameResultsSettingFailed = false;
     const CHIP_LABELS = {
       red: 'Red',
       blue: 'Blue',
@@ -278,6 +292,98 @@
     const formulaFinalButton = document.getElementById('formulaFinalButton');
     const formulaResolveButton = document.getElementById('formulaResolveButton');
     const balanceHint = document.getElementById('balanceHint');
+    const gameSection = document.getElementById('gameSection');
+    const gameResultsSettingStatus = document.getElementById('gameResultsSettingStatus');
+    const gameResultsSettingDescription = document.getElementById('gameResultsSettingDescription');
+    const gameResultsSettingButton = document.getElementById('gameResultsSettingButton');
+
+    function renderGameResultsSetting() {
+      const loaded = typeof gameResultsEnabled === 'boolean';
+      const enabled = gameResultsEnabled === true;
+
+      gameResultsSettingStatus.textContent = gameResultsSettingFailed
+        ? '불러오기 실패'
+        : loaded
+        ? enabled ? 'ON · Sheets 반영' : 'OFF · 미반영 게임'
+        : '확인 중';
+      gameResultsSettingStatus.classList.toggle('is-on', enabled);
+      gameResultsSettingStatus.classList.toggle('is-off', loaded && !enabled);
+      gameResultsSettingDescription.textContent = gameResultsSettingFailed
+        ? '페이지를 새로고침해 설정을 다시 확인해 주세요.'
+        : !loaded
+        ? '현재 설정을 확인하고 있습니다.'
+        : enabled
+          ? '웹·BAND 게임의 잔고, 게임 횟수와 정산 로그를 Google Sheets에 반영합니다.'
+          : '게임과 결과 계산은 그대로 진행하지만 잔고, 게임 횟수와 정산 로그는 Google Sheets에 반영하지 않습니다.';
+      gameResultsSettingButton.textContent = gameResultsSettingFailed
+        ? '새로고침 필요'
+        : !loaded
+        ? '설정 불러오는 중'
+        : enabled ? 'OFF로 전환' : 'ON으로 전환';
+      gameResultsSettingButton.disabled = gameResultsSettingFailed || !loaded || gameResultsSettingBusy;
+      gameResultsSettingButton.setAttribute('aria-pressed', String(enabled));
+      gameSection.classList.toggle('is-results-unrecorded', loaded && !enabled);
+    }
+
+    async function loadGameResultsSetting() {
+      gameResultsSettingFailed = false;
+      try {
+        const res = await crlFetch('/api/settings/game-results');
+        const data = await readResponse(res);
+
+        if (!res.ok || typeof data.enabled !== 'boolean') {
+          throw new Error(data.error || '게임 결과 반영 설정을 확인하지 못했습니다.');
+        }
+
+        gameResultsEnabled = data.enabled;
+      } catch (error) {
+        gameResultsEnabled = null;
+        gameResultsSettingFailed = true;
+        console.error(error);
+        throw error;
+      } finally {
+        renderGameResultsSetting();
+      }
+    }
+
+    async function toggleGameResultsSetting() {
+      if (gameResultsSettingBusy || typeof gameResultsEnabled !== 'boolean') {
+        return;
+      }
+
+      const nextEnabled = !gameResultsEnabled;
+      const message = nextEnabled
+        ? '게임 결과를 다시 Sheets에 반영할까요?'
+        : '게임 결과 반영을 끌까요? 게임은 계속 진행되지만 잔고, 게임 횟수와 정산 로그는 Sheets에 저장되지 않습니다.';
+
+      if (!confirm(message)) {
+        return;
+      }
+
+      gameResultsSettingBusy = true;
+      renderGameResultsSetting();
+
+      try {
+        const res = await crlFetch('/api/settings/game-results', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ enabled: nextEnabled })
+        });
+        const data = await readResponse(res);
+
+        if (!res.ok || typeof data.enabled !== 'boolean') {
+          throw new Error(data.error || '게임 결과 반영 설정을 저장하지 못했습니다.');
+        }
+
+        gameResultsEnabled = data.enabled;
+      } catch (error) {
+        console.error(error);
+        alert(error.message || '게임 결과 반영 설정을 저장하지 못했습니다.');
+      } finally {
+        gameResultsSettingBusy = false;
+        renderGameResultsSetting();
+      }
+    }
 
     async function loadPlayers() {
       const res = await crlFetch('/api/players');
@@ -313,6 +419,20 @@
       updateGroupBlackjackPlayers();
       updateFormulaHighLowPlayers();
       updateBalanceHint();
+    }
+
+    function isRecordedGameResponse(data) {
+      return (data?.recorded ?? data?.state?.recorded) !== false;
+    }
+
+    function mergeGamePlayers(data) {
+      if (isRecordedGameResponse(data)) {
+        mergePlayers(data?.players);
+      }
+    }
+
+    function gameRecordingNotice(data) {
+      return isRecordedGameResponse(data) ? '' : '\n\n※ 이 결과는 Sheets에 반영되지 않았습니다.';
     }
 
     function renderPlayerOptions() {
@@ -1218,9 +1338,9 @@ ${playerLabel}: ${player.name || '-'}
       }
 
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
       const resultChipText = data.resultChipText ? `\n${data.resultChipText}` : '';
-      alert(gameType === 'roulette'
+      alert((gameType === 'roulette'
         ? `Roulette result: ${data.result} / ${data.win ? 'win' : 'loss'}${resultChipText}`
         : gameType === 'highlow'
           ? `High Low card: ${data.result} / ${data.win ? 'win' : 'loss or push'}${resultChipText}`
@@ -1228,7 +1348,7 @@ ${playerLabel}: ${player.name || '-'}
           ? `Baccarat result: ${data.result} / ${data.win ? 'win' : 'loss or push'}${resultChipText}`
         : gameType === 'redblack'
           ? `Red Black result: ${data.result} / ${data.win ? 'win' : 'loss'}${resultChipText}`
-        : `${data.win ? 'Win processed.' : 'Loss processed.'}${resultChipText}`);
+        : `${data.win ? 'Win processed.' : 'Loss processed.'}${resultChipText}`) + gameRecordingNotice(data));
     }
 
     function getRouletteDetail() {
@@ -1268,7 +1388,7 @@ ${playerLabel}: ${player.name || '-'}
       activePvpSessionId = data.state.id;
       renderPvpState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
     }
 
     async function pvpAction(action) {
@@ -1287,11 +1407,11 @@ ${playerLabel}: ${player.name || '-'}
 
       renderPvpState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
 
       if (data.state.done) {
         activePvpSessionId = null;
-        alert(`${data.state.result}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}`);
+        alert(`${data.state.result}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}${gameRecordingNotice(data)}`);
       }
     }
 
@@ -1376,7 +1496,7 @@ Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult ch
         const data = await readResponse(res);
 
         if (!res.ok) {
-          mergePlayers(data.players);
+          mergeGamePlayers(data);
 
           if (res.status < 500) {
             pendingGroupBlackjackRequest = null;
@@ -1393,8 +1513,8 @@ Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult ch
         pendingGroupBlackjackRequest = null;
         renderGroupBlackjackSettlement(data.state);
         renderLogs(data.logs);
-        mergePlayers(data.players);
-        alert(`${data.state.result}\n${data.state.resultChipTexts.join('\n')}`);
+        mergeGamePlayers(data);
+        alert(`${data.state.result}\n${data.state.resultChipTexts.join('\n')}${gameRecordingNotice(data)}`);
       } catch (error) {
         console.error(error);
         alert('단체 블랙잭 정산 요청에 실패했습니다. 다시 누르면 같은 요청으로 재시도합니다.');
@@ -1434,7 +1554,7 @@ Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult ch
       updateFormulaRequiredInputs();
       renderFormulaHighLowState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
     }
 
     async function dealFormulaHighLowFinalCard() {
@@ -1453,7 +1573,7 @@ Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult ch
 
       renderFormulaHighLowState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
     }
 
     async function resolveFormulaHighLow() {
@@ -1484,9 +1604,9 @@ Winner: ${state.winnerName || '-'}${state.resultChipTexts?.length ? `\nResult ch
 
       renderFormulaHighLowState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
       activeFormulaHighLowSessionId = null;
-      alert(`${data.state.result || 'Combination Betting resolved.'}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}`);
+      alert(`${data.state.result || 'Combination Betting resolved.'}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}${gameRecordingNotice(data)}`);
     }
 
     function clearFormulaHighLowFormulaInputs() {
@@ -1598,7 +1718,7 @@ Result: ${state.result || 'in progress'}${state.resultChipTexts?.length ? `\nRes
       activeRussianRouletteSessionId = data.state.id;
       renderRussianRouletteState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
     }
 
     async function pullRussianRouletteTrigger() {
@@ -1617,11 +1737,11 @@ Result: ${state.result || 'in progress'}${state.resultChipTexts?.length ? `\nRes
 
       renderRussianRouletteState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
 
       if (data.state.done) {
         activeRussianRouletteSessionId = null;
-        alert(`${data.state.result}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}`);
+        alert(`${data.state.result}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}${gameRecordingNotice(data)}`);
       }
     }
 
@@ -1666,10 +1786,10 @@ Result: ${state.lastAction}${state.resultChipTexts?.length ? `\nResult chips:\n$
       activeBaccaratPlayerId = data.state.done ? null : payload.playerId;
       renderBaccaratState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
 
       if (data.state.done) {
-        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
+        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}${gameRecordingNotice(data)}`);
       }
     }
 
@@ -1690,11 +1810,11 @@ Result: ${state.lastAction}${state.resultChipTexts?.length ? `\nResult chips:\n$
 
       renderBaccaratState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
 
       if (data.state.done) {
         activeBaccaratPlayerId = null;
-        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
+        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}${gameRecordingNotice(data)}`);
       }
     }
 
@@ -1735,7 +1855,7 @@ Status: ${state.done ? `${state.outcome}${state.push ? ' push' : state.win ? ' w
       activeBlackjackPlayerId = payload.playerId;
       renderBlackjackState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
     }
 
     async function blackjackAction(action) {
@@ -1755,11 +1875,11 @@ Status: ${state.done ? `${state.outcome}${state.push ? ' push' : state.win ? ' w
 
       renderBlackjackState(data.state);
       renderLogs(data.logs);
-      mergePlayers(data.players);
+      mergeGamePlayers(data);
 
       if (data.state.done) {
         activeBlackjackPlayerId = null;
-        alert(`Blackjack ${data.state.result}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
+        alert(`Blackjack ${data.state.result}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}${gameRecordingNotice(data)}`);
       }
     }
 
@@ -2103,6 +2223,8 @@ Status: ${state.done ? state.result : 'choose Hit or Stand'}${state.resultChipTe
       });
     }
 
+    renderGameResultsSetting();
+    loadGameResultsSetting().catch(() => {});
     loadPlayers().catch(console.error);
     loadLogs();
     updateGameFields();

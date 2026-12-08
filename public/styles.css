@@ -275,6 +275,74 @@ textarea:focus {
   max-width: 560px;
 }
 
+.game-results-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  max-width: 920px;
+  margin-bottom: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.game-results-setting h2,
+.game-results-setting p {
+  margin: 0;
+}
+
+.game-results-setting h2 {
+  font-size: 16px;
+}
+
+.game-results-setting p {
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.game-results-setting-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 10px;
+}
+
+.game-results-setting-status {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-3);
+  font: 700 11px/1.4 var(--mono);
+}
+
+.game-results-setting-status.is-on {
+  border-color: #4c9a78;
+  color: #2f7f5d;
+  background: #e9f7ef;
+}
+
+.game-results-setting-status.is-off {
+  border-color: #c47272;
+  color: #a54040;
+  background: #fff0f0;
+}
+
+.section.is-results-unrecorded {
+  border-left: 3px solid #c47272;
+  padding-left: 15px;
+}
+
+@media (max-width: 680px) {
+  .game-results-setting,
+  .game-results-setting-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
 .form-row {
   margin-bottom: 14px;
 }

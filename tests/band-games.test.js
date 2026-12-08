@@ -4,7 +4,7 @@ const { createBandGames } = require('../lib/band-games');
 const { createApiApp } = require('../lib/rlcm');
 const { payoutChips, rouletteNumbers, settleRoulette } = require('../lib/dealer-rules');
 
-function fixture() {
+function fixture({ practiceStore } = {}) {
   const rows = [];
   const logs = [];
   const markers = new Set();
@@ -31,6 +31,7 @@ function fixture() {
   let gameSheet;
   let loseResponse = false;
   let rejectWrite = false;
+  let gameResultsEnabled = true;
   const sheets = {
     spreadsheets: {
       async get() {
@@ -83,7 +84,9 @@ function fixture() {
   const base = createApiApp({ sheets }).bandContext;
   const core = {
     ...base,
+    practiceStore,
     async loadPlayer(id) { return people.find(player => player.id === id); },
+    async loadGameResultsEnabled() { return gameResultsEnabled; },
     async ensureLogSheetHeader() {},
     createBlackjackDeck() {
       return ['H-7', 'D-Q', 'H-A', 'C-7', 'S-2', 'D-3', 'C-4', 'H-5'];
@@ -94,6 +97,7 @@ function fixture() {
   const command = (games, index, author, input) => games.handle({ key: slot(index), author, command: input });
   return { people, logs, gameRows: rows, markers, payoutRows,
     games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
+    setGameResultsEnabled: (enabled) => { gameResultsEnabled = enabled; },
     loseNextResponse: () => { loseResponse = true; },
     rejectNextWrite: () => { rejectWrite = true; } };
 }
@@ -149,6 +153,82 @@ test('BAND balance comments return every current chip without writing game state
   const unbound = await command(games, 3, '연결 안 됨', { action: 'balance' });
   assert.match(unbound.reply, /BAND 표시 이름과 RLCM 참가자 연결/);
   assert.equal(gameRows.length, before.rows);
+});
+
+test('BAND games still return results without changing Sheets while recording is off', async () => {
+  const { games, people, logs, gameRows, markers, command, setGameResultsEnabled } = fixture();
+  people[0].blackjackLimit = 3;
+  await games.bind({ bandName: '가', playerId: 1 });
+  const before = {
+    red: people[0].red,
+    blackjackLimit: people[0].blackjackLimit,
+    rows: gameRows.length,
+    markers: markers.size,
+    logs: logs.length
+  };
+
+  setGameResultsEnabled(false);
+  const started = await command(games, 1, '가', { game: 'blackjack', amount: 5 });
+  assert.match(started.reply, /딜러 .+, \?/,
+    'an unrecorded BAND hand must still deal cards and return its current state');
+  assert.match(started.reply, /미반영 모드/);
+  assert.deepEqual(
+    {
+      red: people[0].red,
+      blackjackLimit: people[0].blackjackLimit,
+      rows: gameRows.length,
+      markers: markers.size,
+      logs: logs.length
+    },
+    before
+  );
+  assert.match((await command(games, 2, '가', { action: 'balance' })).reply, /잔고 안내/);
+
+  // The mode is fixed when the hand starts. Enabling recording before stand
+  // must not apply an originally unrecorded hand to Sheets.
+  setGameResultsEnabled(true);
+  const finished = await command(games, 3, '가', { action: 'stand' });
+  assert.match(finished.reply, /승리|패배|무승부/,
+    'an unrecorded BAND hand must still calculate and reply with its result');
+  assert.match(finished.reply, /미반영 모드/);
+  assert.deepEqual(
+    {
+      red: people[0].red,
+      blackjackLimit: people[0].blackjackLimit,
+      rows: gameRows.length,
+      markers: markers.size,
+      logs: logs.length
+    },
+    before,
+    'an unrecorded BAND hand must never update balances, state rows, markers, or logs'
+  );
+
+  const afterFinish = await command(games, 4, '가', { action: 'stand' });
+  assert.match(afterFinish.reply, /진행 중인 바카라나 블랙잭이 없/);
+});
+
+test('BAND unrecorded card state survives a new API instance through the practice store', async () => {
+  const stored = new Map();
+  const practiceStore = {
+    async get(namespace, key) { return stored.get(`${namespace}:${key}`) ?? null; },
+    async set(namespace, key, value) {
+      stored.set(`${namespace}:${key}`, structuredClone(value));
+    },
+    async delete(namespace, key) { stored.delete(`${namespace}:${key}`); }
+  };
+  const setup = fixture({ practiceStore });
+  await setup.games.bind({ bandName: '가', playerId: 1 });
+  setup.setGameResultsEnabled(false);
+  const started = await setup.command(setup.games, 1, '가', { game: 'blackjack', amount: 5 });
+  assert.match(started.reply, /미반영 모드/);
+
+  setup.setGameResultsEnabled(true);
+  const reopened = setup.reopen();
+  const finished = await setup.command(reopened, 2, '가', { action: 'stand' });
+  assert.match(finished.reply, /승리|패배|무승부/);
+  assert.match(finished.reply, /미반영 모드/);
+  assert.equal(setup.people[0].red, 20);
+  assert.equal(setup.logs.length, 0);
 });
 
 test('duplicate roulette after a lost response returns original result and applies coins once', async () => {

@@ -235,13 +235,142 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     assert.equal(response.status, 200, response.data);
     return JSON.parse(response.data.split('\r\n\r\n')[1]);
   }
+
+  const defaultGameResults = await request(app, '/api/settings/game-results');
+  assert.equal(defaultGameResults.status, 200);
+  assert.equal(JSON.parse(defaultGameResults.data.split('\r\n\r\n')[1]).enabled, true);
+  const invalidGameResults = await request(app, '/api/settings/game-results', {
+    method: 'POST', body: { enabled: 'false' }
+  });
+  assert.equal(invalidGameResults.status, 400);
+  assert.equal((await post('/api/settings/game-results', { enabled: false })).enabled, false);
+  const gameTables = () => Object.fromEntries(
+    Object.entries(tables).filter(([title]) => title !== '설정')
+  );
+  const unrecordedTables = structuredClone(gameTables());
+  const unrecordedBatchCount = atomicBatches.length;
+
+  const unrecordedRoulette = await post('/api/game', {
+    playerId: 1,
+    gameType: 'roulette',
+    color: 'red',
+    amount: 5,
+    extra: { pick: 'number', detail: '17' }
+  });
+  assert.equal(typeof unrecordedRoulette.result, 'number',
+    'an unrecorded one-shot game must still calculate and return its result');
+  assert.equal(unrecordedRoulette.state?.recorded ?? unrecordedRoulette.recorded, false);
+
+  const unrecordedGroup = await post('/api/group-blackjack/settle', {
+    requestId: 'manual-unrecorded-0001',
+    color: 'red',
+    amount: 5,
+    results: [
+      { playerId: 1, outcome: 'win' },
+      { playerId: 2, outcome: 'loss' }
+    ]
+  });
+  assert.equal(unrecordedGroup.state.done, true);
+  assert.equal(unrecordedGroup.state.result, '승리 1명 · 패배 1명');
+  assert.equal(unrecordedGroup.state.recorded ?? unrecordedGroup.recorded, false);
+
+  let unrecordedBlackjack = await post('/api/blackjack/start', {
+    playerId: 1,
+    color: 'red',
+    amount: 5
+  });
+  assert.equal(unrecordedBlackjack.state.recorded ?? unrecordedBlackjack.recorded, false);
+  if (!unrecordedBlackjack.state.done) {
+    unrecordedBlackjack = await post('/api/blackjack/action', {
+      playerId: 1,
+      action: 'stand'
+    });
+  }
+  assert.equal(unrecordedBlackjack.state.done, true);
+  assert.match(unrecordedBlackjack.state.result, /승리|패배|무승부/);
+
+  let unrecordedBaccarat = await post('/api/baccarat/start', {
+    playerId: 2,
+    color: 'red',
+    amount: 5,
+    side: 'PLAYER'
+  });
+  assert.equal(unrecordedBaccarat.state.recorded ?? unrecordedBaccarat.recorded, false);
+  if (!unrecordedBaccarat.state.done) {
+    unrecordedBaccarat = await post('/api/baccarat/action', {
+      playerId: 2,
+      action: 'stand'
+    });
+  }
+  assert.equal(unrecordedBaccarat.state.done, true);
+  assert.match(unrecordedBaccarat.state.outcome, /PLAYER|BANKER|TIE/);
+
+  const unrecordedRouletteStart = await post('/api/russian-roulette/start', {
+    participantCount: 2,
+    participantIds: [1, 2],
+    color: 'red',
+    amount: 5
+  });
+  assert.equal(unrecordedRouletteStart.state.recorded ?? unrecordedRouletteStart.recorded, false);
+  const unrecordedRouletteFinish = await post('/api/russian-roulette/trigger', {
+    sessionId: unrecordedRouletteStart.state.id
+  });
+  assert.equal(unrecordedRouletteFinish.state.done, true);
+  assert.equal(unrecordedRouletteFinish.state.recorded ?? unrecordedRouletteFinish.recorded, false);
+
+  const unrecordedFormula = await post('/api/formula-high-low/start', {
+    participantIds: [1, 2],
+    color: 'red',
+    amount: 0,
+    roundNumber: 1
+  });
+  assert.equal(unrecordedFormula.state.stage, 'input');
+  assert.equal(unrecordedFormula.state.recorded ?? unrecordedFormula.recorded, false);
+
+  const unrecordedPvp = await post('/api/pvp-blackjack/start', {
+    playerId: 1,
+    opponentId: 2,
+    color: 'red',
+    amount: 5
+  });
+  assert.equal(unrecordedPvp.state.turn, 'playerOne');
+  assert.equal(unrecordedPvp.state.recorded ?? unrecordedPvp.recorded, false);
+
+  // A multi-request game keeps the mode selected at start, even if the global
+  // setting changes before the result is known.
+  assert.equal((await post('/api/settings/game-results', { enabled: true })).enabled, true);
+  const unrecordedPvpNext = await post('/api/pvp/action', {
+    sessionId: unrecordedPvp.state.id,
+    action: 'stand'
+  });
+  assert.equal(unrecordedPvpNext.state.turn, 'playerTwo');
+  const unrecordedPvpFinished = await post('/api/pvp/action', {
+    sessionId: unrecordedPvp.state.id,
+    action: 'stand'
+  });
+  assert.equal(unrecordedPvpFinished.state.done, true);
+  assert.equal(unrecordedPvpFinished.state.recorded ?? unrecordedPvpFinished.recorded, false);
+
+  assert.deepEqual(gameTables(), unrecordedTables,
+    'unrecorded games must not change balances, limits, logs, or session sheets');
+  assert.equal(atomicBatches.length, unrecordedBatchCount,
+    'unrecorded games must not create a Sheets settlement batch');
+
   for (const [game, amount] of [['blackjack', 0], ['baccarat', 5]]) {
     const opened = await post(`/api/pvp-${game}/start`, { playerId: 1, opponentId: 2, color: 'red', amount });
     assert.equal(opened.state.turn, 'playerOne');
+    if (game === 'blackjack') {
+      assert.equal((await post('/api/settings/game-results', { enabled: false })).enabled, false);
+    }
     const next = await post('/api/pvp/action', { sessionId: opened.state.id, action: 'stand' });
     assert.equal(next.state.turn, 'playerTwo');
     const finished = await post('/api/pvp/action', { sessionId: opened.state.id, action: 'stand' });
     assert.equal(finished.state.done, true);
+    assert.equal(finished.state.recorded ?? finished.recorded, true,
+      'a game that started recorded must stay recorded after the global setting changes');
+    if (game === 'blackjack') {
+      assert.equal((await post('/api/settings/game-results', { enabled: true })).enabled, true);
+    }
     assert.equal(tables['플레이어'][1][3] + tables['플레이어'][2][3], 40);
     if (!amount) assert.deepEqual(tables['플레이어'].slice(1, 3).map(row => row[3]), [20, 20]);
   }
