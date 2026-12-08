@@ -18,7 +18,8 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from band_browser import BandBrowser, BandError, BandSendUncertain, normalize_url
-from bot_messages import COMMAND_MENTION, THREAD_TOPICS, bet_body_candidates, bet_command_text, is_bot_message, thread_topic
+from bot_messages import (COMMAND_MENTION, THREAD_TOPICS, bet_body_candidates,
+                          bet_command_text, should_ignore_reply, thread_topic)
 from roulette import covered_numbers, parse_standard_bet
 
 ROOT = Path(__file__).resolve().parent
@@ -146,6 +147,8 @@ def parse_thread_command(target, *, allow_short=True):
     topic = thread_topic(target.get("thread_root"))
     if topic is None:
         return None
+    if topic == "balance":
+        return {"action": "balance"}
     content = target["content"]
     text = bet_command_text(content, is_reply=True)
     command = None
@@ -249,7 +252,9 @@ def process_targets(browser, targets, path, state, stopped, diagnostics):
                 LOG.warning("새 대댓글을 감지했지만 작성자·시각이 겹쳐 안전 확인을 보류했습니다.")
                 diagnostics.add((key, "ambiguous"))
             continue
-        if key in browser.processed or slot in browser.processed or is_bot_message(target["content"]):
+        if (key in browser.processed or slot in browser.processed
+                or should_ignore_reply(target["content"], target.get("thread_root"),
+                                       author=target.get("author"), is_self=target.get("is_self", False))):
             continue
         try:
             command = parse_thread_command(target, allow_short=target["created_at"] > state["short_cutoff"])

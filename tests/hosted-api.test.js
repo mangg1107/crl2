@@ -139,7 +139,7 @@ test('an RLCM response waits for the hosted lock transaction to finish', async (
   assert.equal(result.headers.location, '/dashboard.html');
 });
 
-test('the hosted API settles PvP and six-player blackjack from persisted Sheets state', async () => {
+test('the hosted API settles PvP and manual six-player blackjack atomically', async () => {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   const atomicBatches = [];
   let readRequests = 0;
@@ -161,9 +161,7 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
     '로그': [['id', 'type', 'text', 'publicText', 'createdAt', 'groupId']],
     'PVP세션': [['id', 'gameType', 'playerOneId', 'playerTwoId', 'color', 'bet', 'deck', 'shoe',
       'playerOneCards', 'playerTwoCards', 'playerOneAction', 'playerTwoAction', 'turn', 'done',
-      'winnerKey', 'result', 'updatedAt']],
-    '단체블랙잭세션': [['id', 'participantIds', 'participantStates', 'color', 'bet', 'payout',
-      'deck', 'dealerCards', 'dealerDraws', 'turnIndex', 'done', 'result', 'logGroupId', 'updatedAt']]
+      'winnerKey', 'result', 'updatedAt']]
   };
   const sheetIds = new Map(Object.keys(tables).map((title, index) => [title, index + 1]));
   const sheetTitle = (sheetId) => [...sheetIds].find(([, id]) => id === sheetId)?.[0];
@@ -270,196 +268,136 @@ test('the hosted API settles PvP and six-player blackjack from persisted Sheets 
   assert.equal(secondLogsResponse.status, 200);
   assert.equal(readRequests - readsBeforeCachedLogs, 0);
 
-  const tooFew = await request(app, '/api/group-blackjack/start', {
-    method: 'POST', body: { participantIds: [1], color: 'red', amount: 5 }
+  const tooFew = await request(app, '/api/group-blackjack/settle', {
+    method: 'POST', body: {
+      requestId: 'manual-too-few-0001', color: 'red', amount: 5,
+      results: [{ playerId: 1, outcome: 'win' }]
+    }
   });
   assert.equal(tooFew.status, 400);
-  const tooMany = await request(app, '/api/group-blackjack/start', {
-    method: 'POST', body: { participantIds: [1, 2, 3, 4, 5, 6, 7], color: 'red', amount: 5 }
+  const tooMany = await request(app, '/api/group-blackjack/settle', {
+    method: 'POST', body: {
+      requestId: 'manual-too-many-0001', color: 'red', amount: 5,
+      results: [1, 2, 3, 4, 5, 6, 7].map(playerId => ({ playerId, outcome: 'loss' }))
+    }
   });
   assert.equal(tooMany.status, 400);
-  const duplicates = await request(app, '/api/group-blackjack/start', {
-    method: 'POST', body: { participantIds: [1, 1], color: 'red', amount: 5 }
+  const duplicates = await request(app, '/api/group-blackjack/settle', {
+    method: 'POST', body: {
+      requestId: 'manual-duplicate-0001', color: 'red', amount: 5,
+      results: [{ playerId: 1, outcome: 'win' }, { playerId: 1, outcome: 'loss' }]
+    }
   });
   assert.equal(duplicates.status, 400);
+  const invalidOutcome = await request(app, '/api/group-blackjack/settle', {
+    method: 'POST', body: {
+      requestId: 'manual-outcome-00001', color: 'red', amount: 5,
+      results: [{ playerId: 1, outcome: 'draw' }, { playerId: 2, outcome: 'loss' }]
+    }
+  });
+  assert.equal(invalidOutcome.status, 400);
 
   const balancesBeforeGroup = tables['플레이어'].slice(1).map(row => row[3]);
-  const originalRandom = Math.random;
-  Math.random = () => 0;
-  try {
-    const readsBeforeGroupStart = readRequests;
-    const opened = await post('/api/group-blackjack/start', {
-      participantIds: [1, 2, 3, 4, 5, 6], color: 'red', amount: 5
-    });
-    assert(readRequests - readsBeforeGroupStart <= 5,
-      `group start used ${readRequests - readsBeforeGroupStart} Sheets reads`);
-    assert.equal(opened.state.participants.length, 6);
-    assert.equal(opened.state.activePlayerId, 1);
-    assert.deepEqual(opened.state.dealerCards, ['S-7', 'HIDDEN']);
-    assert.equal(opened.state.dealerValue, null);
-    assert.match(opened.log, /딜러 패: S-7, HIDDEN/);
-    assert.doesNotMatch(opened.log, /H-A/);
-    assert.deepEqual(tables['플레이어'].slice(1).map(row => row[11]), [2, 2, 2, 2, 2, 2]);
+  const limitsBeforeGroup = tables['플레이어'].slice(1).map(row => row[11]);
+  const manualResults = [1, 2, 3, 4, 5, 6]
+    .map((playerId, index) => ({ playerId, outcome: index === 0 ? 'win' : 'loss' }));
+  const readsBeforeGroupSettlement = readRequests;
+  const settled = await post('/api/group-blackjack/settle', {
+    requestId: 'manual-settlement-0001',
+    results: manualResults,
+    color: 'red',
+    amount: 5
+  });
+  assert(readRequests - readsBeforeGroupSettlement <= 4,
+    `group settlement used ${readRequests - readsBeforeGroupSettlement} Sheets reads`);
+  assert.equal(settled.state.done, true);
+  assert.equal(settled.state.result, '승리 1명 · 패배 5명');
+  assert.deepEqual(settled.state.participants.map(participant => participant.result),
+    ['승리', '패배', '패배', '패배', '패배', '패배']);
+  assert.match(settled.log, /단체 블랙잭 수동 정산/);
+  assert.deepEqual(
+    tables['플레이어'].slice(1).map((row, index) => row[3] - balancesBeforeGroup[index]),
+    [6, -5, -5, -5, -5, -5]
+  );
+  assert.deepEqual(tables['플레이어'].slice(1).map(row => row[11]), limitsBeforeGroup,
+    'manual group blackjack must not consume blackjack limits');
+  assert.equal(atomicBatches.length, 7);
 
-    const persistedStates = JSON.parse(tables['단체블랙잭세션'][1][2]);
-    assert.equal(persistedStates.length, 6);
-    assert.deepEqual(persistedStates[0].cards, ['S-A', 'S-8']);
-
-    const readsBeforeCurrent = readRequests;
-    const currentResponse = await request(app, '/api/group-blackjack/current');
-    assert.equal(currentResponse.status, 200);
-    assert(readRequests - readsBeforeCurrent <= 2,
-      `group current used ${readRequests - readsBeforeCurrent} Sheets reads`);
-    const current = JSON.parse(currentResponse.data.split('\r\n\r\n')[1]);
-    assert.equal(current.state.id, opened.state.id);
-    assert.deepEqual(current.state.dealerCards, ['S-7', 'HIDDEN']);
-
-    const overlapping = await request(app, '/api/group-blackjack/start', {
-      method: 'POST', body: { participantIds: [1, 2], color: 'red', amount: 1 }
-    });
-    assert.equal(overlapping.status, 409);
-    assert.equal(JSON.parse(overlapping.data.split('\r\n\r\n')[1]).state.id, opened.state.id);
-
-    const missingTurnPlayer = await request(app, '/api/group-blackjack/action', {
-      method: 'POST', body: { sessionId: opened.state.id, action: 'stand' }
-    });
-    assert.equal(missingTurnPlayer.status, 400);
-
-    const stale = await request(app, '/api/group-blackjack/action', {
-      method: 'POST', body: { sessionId: opened.state.id, playerId: 2, action: 'stand' }
-    });
-    assert.equal(stale.status, 409);
-    assert.equal(atomicBatches.length, 7);
-
-    let state = opened.state;
-    for (let playerId = 1; playerId <= 6; playerId += 1) {
-      const readsBeforeAction = readRequests;
-      const action = await post('/api/group-blackjack/action', {
-        sessionId: opened.state.id, playerId, action: playerId === 1 ? 'hit' : 'stand'
-      });
-      assert(readRequests - readsBeforeAction <= 3,
-        `group action used ${readRequests - readsBeforeAction} Sheets reads`);
-      state = action.state;
-      if (playerId === 1) {
-        assert.equal(state.participants[0].value, 21);
-        assert.equal(state.participants[0].status, 'stand');
-      }
-      if (playerId < 6) assert.equal(state.activePlayerId, playerId + 1);
+  const balancesAfterGroup = tables['플레이어'].slice(1).map(row => row[3]);
+  const duplicateSettlement = await request(app, '/api/group-blackjack/settle', {
+    method: 'POST',
+    body: {
+      requestId: 'manual-settlement-0001',
+      results: manualResults,
+      color: 'red',
+      amount: 5
     }
-    assert.equal(state.done, true);
-    assert.equal(state.dealerValue, 18);
-    assert.equal(state.result, '승리 1명 · 무승부 0명 · 패배 5명');
-    assert.deepEqual(
-      tables['플레이어'].slice(1).map((row, index) => row[3] - balancesBeforeGroup[index]),
-      [6, -5, -5, -5, -5, -5]
-    );
-  } finally {
-    Math.random = originalRandom;
-  }
+  });
+  assert.equal(duplicateSettlement.status, 409);
+  assert.deepEqual(tables['플레이어'].slice(1).map(row => row[3]), balancesAfterGroup);
+  assert.equal(atomicBatches.length, 7);
 
-  assert.equal(atomicBatches.length, 13);
+  assert.equal((await request(app, '/api/group-blackjack/current')).status, 404);
+  assert.equal((await request(app, '/api/group-blackjack/start', {
+    method: 'POST', body: {}
+  })).status, 404);
+  assert.equal((await request(app, '/api/group-blackjack/action', {
+    method: 'POST', body: {}
+  })).status, 404);
+
+  assert.equal(atomicBatches.length, 7);
   assert(atomicBatches.every((requests) => requests.length >= 2));
   assert(atomicBatches.every((requests) => requests.some((request) => request.appendCells?.sheetId === sheetIds.get('로그'))));
   const clearedSessions = atomicBatches.flat().filter((request) =>
     request.updateCells?.start.sheetId === sheetIds.get('PVP세션')
     && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue')));
   assert.equal(clearedSessions.length, 2);
-  const clearedGroupSessions = atomicBatches.flat().filter((request) =>
-    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
-    && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue')));
-  assert.equal(clearedGroupSessions.length, 1);
 
-  const retryRandom = Math.random;
-  Math.random = () => 0;
+  const beforeRejectedSettlement = structuredClone(tables);
+  rejectNextBatch = true;
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  let rejected;
   try {
-    const retryOpened = await post('/api/group-blackjack/start', {
-      participantIds: [1, 2], color: 'red', amount: 1
+    rejected = await request(app, '/api/group-blackjack/settle', {
+      method: 'POST',
+      body: {
+        requestId: 'manual-settlement-0002',
+        results: [
+          { playerId: 1, outcome: 'loss' },
+          { playerId: 2, outcome: 'win' }
+        ],
+        color: 'red',
+        amount: 1
+      }
     });
-    const retryNext = await post('/api/group-blackjack/action', {
-      sessionId: retryOpened.state.id, playerId: 1, action: 'hit'
-    });
-    assert.equal(retryNext.state.activePlayerId, 2);
-    assert.equal(retryNext.state.participants[0].status, '');
-    assert.equal(atomicBatches.length, 15);
-    const retryReturned = await post('/api/group-blackjack/action', {
-      sessionId: retryOpened.state.id, playerId: 2, action: 'stand'
-    });
-    assert.equal(retryReturned.state.activePlayerId, 1);
-    assert.equal(atomicBatches.length, 16);
-
-    const beforeRejectedSettlement = structuredClone(tables);
-    rejectNextBatch = true;
-    const originalConsoleError = console.error;
-    console.error = () => {};
-    let rejected;
-    try {
-      rejected = await request(app, '/api/group-blackjack/action', {
-        method: 'POST',
-        body: { sessionId: retryOpened.state.id, playerId: 1, action: 'stand' }
-      });
-    } finally {
-      console.error = originalConsoleError;
-    }
-    assert.equal(rejected.status, 500);
-    assert.deepEqual(tables, beforeRejectedSettlement);
-    assert.equal(atomicBatches.length, 16);
-
-    const afterFailure = await request(app, '/api/group-blackjack/current');
-    assert.equal(afterFailure.status, 200);
-    assert.equal(
-      JSON.parse(afterFailure.data.split('\r\n\r\n')[1]).state.activePlayerId,
-      1
-    );
-    const retried = await post('/api/group-blackjack/action', {
-      sessionId: retryOpened.state.id, playerId: 1, action: 'stand'
-    });
-    assert.equal(retried.state.done, true);
   } finally {
-    Math.random = retryRandom;
+    console.error = originalConsoleError;
   }
-  assert.equal(atomicBatches.length, 17);
-  assert.equal(atomicBatches.flat().filter((request) =>
-    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
-    && request.updateCells.rows[0].values.every((cell) => !Object.hasOwn(cell, 'userEnteredValue'))
-  ).length, 2);
+  assert.equal(rejected.status, 500);
+  assert.deepEqual(tables, beforeRejectedSettlement,
+    'a rejected batch must not partially update players or logs');
+  assert.equal(atomicBatches.length, 7);
 
-  function randomSequenceForCards(cards) {
-    const suits = ['S', 'H', 'D', 'C'];
-    const ranks = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-    const deck = suits.flatMap((suit) => ranks.map((rank) => `${suit}-${rank}`));
-    const values = cards.map((card) => {
-      const index = deck.indexOf(card);
-      assert.notEqual(index, -1);
-      const value = (index + 0.1) / deck.length;
-      deck.splice(index, 1);
-      return value;
-    });
-    return () => values.length ? values.shift() : 0;
-  }
-
-  const naturalBalances = tables['플레이어'].slice(3, 5).map(row => row[3]);
-  const naturalRandom = Math.random;
-  Math.random = randomSequenceForCards(['S-A', 'S-2', 'H-A', 'S-K', 'S-3', 'H-K']);
-  try {
-    const natural = await post('/api/group-blackjack/start', {
-      participantIds: [3, 4], color: 'red', amount: 1
-    });
-    assert.equal(natural.state.done, true);
-    assert.equal(natural.state.result, '승리 0명 · 무승부 1명 · 패배 1명');
-    assert.deepEqual(natural.state.dealerCards, ['H-A', 'H-K']);
-    assert.deepEqual(natural.state.participants.map(player => player.result), ['무승부', '패배']);
-    assert.deepEqual(
-      tables['플레이어'].slice(3, 5).map((row, index) => row[3] - naturalBalances[index]),
-      [0, -1]
-    );
-  } finally {
-    Math.random = naturalRandom;
-  }
-  assert.equal(atomicBatches.length, 18);
-  assert.equal(atomicBatches[17].some((request) =>
-    request.updateCells?.start.sheetId === sheetIds.get('단체블랙잭세션')
-    || request.appendCells?.sheetId === sheetIds.get('단체블랙잭세션')
-  ), false);
+  const balancesBeforeRetry = tables['플레이어'].slice(1, 3).map(row => row[3]);
+  const limitsBeforeRetry = tables['플레이어'].slice(1, 3).map(row => row[11]);
+  const retried = await post('/api/group-blackjack/settle', {
+    requestId: 'manual-settlement-0002',
+    results: [
+      { playerId: 1, outcome: 'loss' },
+      { playerId: 2, outcome: 'win' }
+    ],
+    color: 'red',
+    amount: 1
+  });
+  assert.equal(retried.state.result, '승리 1명 · 패배 1명');
+  assert.deepEqual(
+    tables['플레이어'].slice(1, 3).map((row, index) => row[3] - balancesBeforeRetry[index]),
+    [-1, 1]
+  );
+  assert.deepEqual(tables['플레이어'].slice(1, 3).map(row => row[11]), limitsBeforeRetry,
+    'retrying a manual group settlement must not consume blackjack limits');
+  assert.equal(atomicBatches.length, 8);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {

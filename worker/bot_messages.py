@@ -7,7 +7,17 @@ COMMAND_MENTION = "@**ALEA**"
 _CALLED = re.compile(r"(?<![\w@/])(?:@\*\*ALEA\*\*|\*\*@ALEA\*\*|@ALEA)(?![\w*])", re.IGNORECASE)
 _BARE_MARKER = re.compile(r"\s*(?:\*\*ALEA\*\*|ALEA)(?![\w*])", re.IGNORECASE)
 _BET_DATA = re.compile(r"[\d/+-]")
-THREAD_TOPICS = {"룰렛": "roulette", "바카라": "baccarat", "블랙잭": "blackjack", "환전": "convert"}
+THREAD_TOPICS = {
+    "룰렛": "roulette",
+    "바카라": "baccarat",
+    "블랙잭": "blackjack",
+    "환전": "convert",
+    "잔고 확인": "balance",
+}
+_BALANCE_REPLY = re.compile(
+    r"잔고 안내\n플레이어: [^\r\n]+\n"
+    r"잔고: Red -?[0-9]+ / Blue -?[0-9]+ / Green -?[0-9]+ / Yellow -?[0-9]+ / White -?[0-9]+"
+)
 
 
 def thread_topic(root):
@@ -108,10 +118,26 @@ def matches_reply(value, target, body):
     return has_target_mention(prefix, author)
 
 
+def is_balance_reply(value):
+    """자동 멘션이 붙어도 봇이 보낸 정형 잔고 안내를 식별한다."""
+    if not isinstance(value, str):
+        return False
+    text = normalized_text(value)
+    start = text.find("잔고 안내\n")
+    if start < 0:
+        return False
+    prefix = text[:start]
+    if prefix and (not prefix[-1].isspace() or not _is_mention_prefix(prefix)):
+        return False
+    return _BALANCE_REPLY.fullmatch(text[start:]) is not None
+
+
 def is_bot_message(value):
     """수정 메뉴가 아직 없어도 결과/입력 오류를 새 베팅으로 분석하지 않는다."""
     if not isinstance(value, str):
         return False
+    if is_balance_reply(value):
+        return True
     text = normalized_text(value)
     for start in re.finditer(r"(?<!\S)(?:당첨 번호:|주사위:|입력 오류:|참여 제한:)", text):
         prefix = text[:start.start()]
@@ -129,3 +155,20 @@ def is_bot_message(value):
         ):
             return True
     return False
+
+
+def _same_author_as_root(author, root):
+    if isinstance(author, list):
+        author = author[0] if len(author) == 1 else None
+    root_authors = root.get("author") if isinstance(root, dict) else None
+    root_author = root_authors[0] if isinstance(root_authors, list) and len(root_authors) == 1 else None
+    if not isinstance(author, str) or not isinstance(root_author, str):
+        return False
+    return author.strip().strip("*").casefold() == root_author.strip().strip("*").casefold()
+
+
+def should_ignore_reply(value, root, *, author=None, is_self=False):
+    """잔고 스레드는 임의 입력을 받되 ALEA의 정형 잔고 답글만 다시 처리하지 않는다."""
+    if thread_topic(root) == "balance":
+        return is_balance_reply(value) and (is_self or _same_author_as_root(author, root))
+    return is_bot_message(value)

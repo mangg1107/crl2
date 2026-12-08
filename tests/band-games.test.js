@@ -92,7 +92,8 @@ function fixture() {
   };
   const slot = index => index.toString(16).padStart(64, '0');
   const command = (games, index, author, input) => games.handle({ key: slot(index), author, command: input });
-  return { people, logs, payoutRows, games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
+  return { people, logs, gameRows: rows, markers, payoutRows,
+    games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
     loseNextResponse: () => { loseResponse = true; },
     rejectNextWrite: () => { rejectWrite = true; } };
 }
@@ -118,6 +119,36 @@ test('two players can interleave blackjack turns and settle independently after 
   assert.deepEqual((await restored.list()).map(binding => binding.playing), [false, false]);
   assert.equal(logs.length, 2);
   assert.match((await command(restored, 9, '가', { action: 'status' })).reply, /현재 잔고/);
+});
+
+test('BAND balance comments return every current chip without writing game state', async () => {
+  const { games, people, logs, gameRows, markers, command } = fixture();
+  Object.assign(people[0], { yellow: 4, white: 1 });
+  await games.bind({ bandName: '가', playerId: 1 });
+  await command(games, 1, '가', { game: 'blackjack', amount: 0 });
+  people[0].blackjackLimit = 2;
+  const before = {
+    balances: ['red', 'blue', 'green', 'yellow', 'white'].map(color => people[0][color]),
+    limit: people[0].blackjackLimit,
+    rows: gameRows.length,
+    markers: markers.size,
+    logs: logs.length
+  };
+
+  const result = await command(games, 2, '가', { action: 'balance' });
+
+  assert.equal(result.reply,
+    '잔고 안내\n플레이어: A\n잔고: Red 20 / Blue 10 / Green 2 / Yellow 4 / White 1');
+  assert.equal((await games.list())[0].playing, true, 'a balance lookup must not replace an active hand');
+  assert.deepEqual(['red', 'blue', 'green', 'yellow', 'white'].map(color => people[0][color]), before.balances);
+  assert.equal(people[0].blackjackLimit, before.limit);
+  assert.equal(gameRows.length, before.rows);
+  assert.equal(markers.size, before.markers);
+  assert.equal(logs.length, before.logs);
+
+  const unbound = await command(games, 3, '연결 안 됨', { action: 'balance' });
+  assert.match(unbound.reply, /BAND 표시 이름과 RLCM 참가자 연결/);
+  assert.equal(gameRows.length, before.rows);
 });
 
 test('duplicate roulette after a lost response returns original result and applies coins once', async () => {

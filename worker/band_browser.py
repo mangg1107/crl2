@@ -12,7 +12,8 @@ from urllib.parse import urlsplit, urlunsplit
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from bot_messages import has_target_mention, is_bot_message, matches_reply, normalized_text, thread_topic
+from bot_messages import (has_target_mention, matches_reply, normalized_text,
+                          should_ignore_reply, thread_topic)
 
 LOG = logging.getLogger("band-roulette")
 
@@ -182,7 +183,9 @@ def could_share_slot(other, target):
     # 작성자와 본문이 모두 없는 빈 행은 댓글로 볼 근거가 없다.
     if not other["author"] and not other["content"]:
         return False
-    return (not other["is_self"] and not is_bot_message(other["content"])
+    return (not other["is_self"]
+            and not should_ignore_reply(other["content"], other.get("thread_root"),
+                                        author=other.get("author"), is_self=other.get("is_self", False))
             and other["is_reply"] == target["is_reply"]
             and other["slot_occurrence"] == target["slot_occurrence"]
             and (not other["author"] or target["author"][0] in other["author"])
@@ -325,7 +328,11 @@ class BandBrowser:
                     continue
                 comment["ambiguous"] = False
                 comments.append(comment)
-                if not comment["is_self"] and not is_bot_message(comment["content"]):
+                if (not comment["is_self"]
+                        and not should_ignore_reply(
+                            comment["content"], comment.get("thread_root"),
+                            author=comment.get("author"), is_self=comment.get("is_self", False),
+                        )):
                     candidates.append((index, data, comment))
 
             slots = Counter(comment["slot_key"] for _, _, comment in candidates
@@ -371,7 +378,10 @@ class BandBrowser:
         self.ready()
         token = self.targets.get(target["comment_key"])
         if (target.get("ambiguous") or target.get("is_self")
-                or is_bot_message(target.get("content"))):
+                or should_ignore_reply(
+                    target.get("content"), target.get("thread_root"),
+                    author=target.get("author"), is_self=target.get("is_self", False),
+                )):
             raise BandError("답글 대상 댓글이 삭제/수정되었거나 구분이 모호합니다.")
         if not token:
             raise BandTargetUnavailable("답글 대상 댓글이 삭제/수정되었거나 구분이 모호합니다.")
