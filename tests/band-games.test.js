@@ -171,7 +171,7 @@ test('BAND games still return results without changing Sheets while recording is
   const started = await command(games, 1, '가', { game: 'blackjack', amount: 5 });
   assert.match(started.reply, /딜러 .+, \?/,
     'an unrecorded BAND hand must still deal cards and return its current state');
-  assert.match(started.reply, /미반영 모드/);
+  assert.doesNotMatch(started.reply, /미반영|Sheets/);
   assert.deepEqual(
     {
       red: people[0].red,
@@ -190,7 +190,7 @@ test('BAND games still return results without changing Sheets while recording is
   const finished = await command(games, 3, '가', { action: 'stand' });
   assert.match(finished.reply, /승리|패배|무승부/,
     'an unrecorded BAND hand must still calculate and reply with its result');
-  assert.match(finished.reply, /미반영 모드/);
+  assert.doesNotMatch(finished.reply, /미반영|Sheets/);
   assert.deepEqual(
     {
       red: people[0].red,
@@ -220,13 +220,13 @@ test('BAND unrecorded card state survives a new API instance through the practic
   await setup.games.bind({ bandName: '가', playerId: 1 });
   setup.setGameResultsEnabled(false);
   const started = await setup.command(setup.games, 1, '가', { game: 'blackjack', amount: 5 });
-  assert.match(started.reply, /미반영 모드/);
+  assert.doesNotMatch(started.reply, /미반영|Sheets/);
 
   setup.setGameResultsEnabled(true);
   const reopened = setup.reopen();
   const finished = await setup.command(reopened, 2, '가', { action: 'stand' });
   assert.match(finished.reply, /승리|패배|무승부/);
-  assert.match(finished.reply, /미반영 모드/);
+  assert.doesNotMatch(finished.reply, /미반영|Sheets/);
   assert.equal(setup.people[0].red, 20);
   assert.equal(setup.logs.length, 0);
 });
