@@ -1,58 +1,9 @@
 @import url('/theme.css');
 
-:root {
-  /* Spacing scale */
-  --space-xs: 8px;
-  --space-sm: 12px;
-  --space-md: 16px;
-  --space-lg: 24px;
-  --space-xl: 32px;
-
-  /* Touch target minimum */
-  --touch-min: 44px;
-}
-
 * {
-  box-sizing: border-box;
   margin: 0;
   padding: 0;
   -webkit-tap-highlight-color: transparent;
-}
-
-html {
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-}
-
-body {
-  font-family: var(--sans);
-  background: var(--bg);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.6;
-  min-height: 100vh;
-  min-height: 100dvh;
-  overflow-x: hidden;
-}
-
-.workspace { padding-bottom: 44px; }
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.workspace > h1, .page-heading {
-  margin: 36px 0 20px;
-}
-
-.page-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .page-actions button {
@@ -64,21 +15,13 @@ body {
   margin: 0;
 }
 
+.page-actions button + button { margin-left: 0; }
+
 .page-actions button:hover {
   background: var(--surface-2);
 }
 
-h1 {
-  font-size: clamp(24px, 3.4vw, 30px);
-  line-height: 1.25;
-  letter-spacing: -.035em;
-  font-weight: 650;
-}
-
 h2 {
-  font-size: 15px;
-  font-weight: 650;
-  letter-spacing: -.02em;
   margin-bottom: 12px;
 }
 
@@ -114,7 +57,7 @@ select {
   padding: 9px 12px;
   min-width: 180px;
   max-width: 100%;
-  min-height: var(--touch-min);
+  min-height: var(--control-height);
   transition: border-color 0.15s;
 }
 
@@ -149,7 +92,7 @@ button {
   padding: 10px 20px;
   min-width: 140px;
   max-width: 100%;
-  min-height: var(--touch-min);
+  min-height: var(--control-height);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
   touch-action: manipulation;
@@ -288,50 +231,12 @@ textarea:focus {
   font-size: 1rem;
 }
 
-.game-page-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 28px;
-  max-width: 920px;
-  margin: 36px 0 20px;
-}
-
-.game-page-hero h1 {
-  margin-top: 5px;
-}
-
-.game-page-hero p {
-  margin-top: 8px;
-  color: var(--text-3);
-  font-size: .95rem;
-}
-
 .game-page-eyebrow,
 .game-setting-kicker,
 .game-console-caption,
 .game-console-step {
   color: var(--text-3);
   font: 600 .75rem/1.4 var(--sans);
-}
-
-.game-page-mark {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  flex: 0 0 auto;
-  width: 64px;
-  height: 64px;
-  padding: 10px;
-  border-radius: var(--radius);
-  background: var(--text);
-  color: #fff;
-  font: 500 1rem/1 var(--sans);
-  place-items: center;
-}
-
-.game-page-mark span:nth-child(2),
-.game-page-mark span:nth-child(3) {
-  color: #ff7b7b;
 }
 
 .game-results-setting {
@@ -560,14 +465,6 @@ textarea:focus {
 }
 
 @media (max-width: 680px) {
-  .game-page-hero {
-    margin-top: 28px;
-  }
-
-  .game-page-mark {
-    display: none;
-  }
-
   .game-results-setting,
   .game-results-setting-actions {
     align-items: stretch;
@@ -843,10 +740,6 @@ textarea:focus {
 
 /* ── Mobile ── */
 @media (max-width: 720px) {
-  .workspace > h1, .page-heading {
-    margin-top: 28px;
-  }
-
   /* Inputs: keep 16px to prevent iOS zoom */
   input,
   select,
@@ -863,7 +756,7 @@ textarea:focus {
   button {
     min-width: unset;
     width: 100%;
-    min-height: var(--touch-min);
+    min-height: var(--control-height);
   }
 
   button + button {
