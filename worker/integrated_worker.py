@@ -24,8 +24,8 @@ from roulette import covered_numbers, parse_standard_bet
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger("crl2")
-ACTION = {"확인": "verify", "상태": "status", "히트": "hit", "hit": "hit",
-          "스탠드": "stand", "stand": "stand"}
+ACTION = {"확인": "verify", "상태": "status", "히트": "hit", "hit": "hit", "고": "hit",
+          "스탠드": "stand", "stand": "stand", "스톱": "stand", "스테이": "stand"}
 SIDE = {"플레이어": "PLAYER", "뱅커": "BANKER", "타이": "TIE", "무승부": "TIE",
         "player": "PLAYER", "banker": "BANKER", "tie": "TIE"}
 AMOUNT = r"(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)\s*(?:칩|c)?"
