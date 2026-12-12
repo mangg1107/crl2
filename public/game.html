@@ -21,10 +21,10 @@
   </header>
 
   <main class="frame workspace game-workspace">
+  <header class="game-page-title"><h1>웹 게임</h1><a href="#gameLogTitle">진행 기록 ↓</a></header>
   <section class="game-results-setting" aria-labelledby="gameResultsSettingTitle">
     <div>
-      <span class="game-setting-kicker">RESULT SYNC</span>
-      <h2 id="gameResultsSettingTitle">게임 결과 Sheets 반영</h2>
+      <h2 id="gameResultsSettingTitle">게임 결과 시트 저장</h2>
       <p id="gameResultsSettingDescription">현재 설정을 확인하고 있습니다.</p>
     </div>
     <div class="game-results-setting-actions">
@@ -36,20 +36,18 @@
   <div id="gameSection" class="section game-console">
     <div class="game-console-head">
       <div>
-        <span class="game-console-step">01</span>
-        <strong>게임 설정</strong>
+        <h2>게임 설정</h2>
       </div>
-      <span class="game-console-caption">PLAYER · GAME · CHIP · BET</span>
     </div>
 
     <div class="game-setup-grid">
     <div id="playerField" class="form-row">
-      <label>Player</label>
+      <label for="playerId">플레이어</label>
       <select id="playerId" onchange="updateBalanceHint()"></select>
     </div>
 
     <div class="form-row">
-      <label>Game type</label>
+      <label for="gameType">게임 종류</label>
       <select id="gameType" onchange="updateGameFields()">
         <option value="roulette">Roulette</option>
         <option value="highlow">High Low</option>
@@ -65,7 +63,7 @@
     </div>
 
     <div class="form-row">
-      <label>Chip color</label>
+      <label for="color">칩 색상</label>
       <select id="color" onchange="updateBalanceHint(); updateRussianRoulettePlayers(); updatePvpPlayers(); updateGroupBlackjackPlayers(); updateFormulaHighLowPlayers();">
         <option value="red">Red</option>
         <option value="blue">Blue</option>
@@ -76,7 +74,7 @@
     </div>
 
     <div class="form-row">
-      <label>Bet amount</label>
+      <label for="amount">베팅 금액</label>
       <input id="amount" type="number" min="0" value="1" oninput="updateBalanceHint()" />
     </div>
     </div>
@@ -251,10 +249,8 @@
   <section class="game-log-section" aria-labelledby="gameLogTitle">
     <div class="game-log-heading">
       <div>
-        <span class="game-page-eyebrow">HISTORY</span>
-        <h2 id="gameLogTitle">Progress log</h2>
+        <h2 id="gameLogTitle" tabindex="-1">게임 진행 기록</h2>
       </div>
-      <span>최근 게임 진행 기록</span>
     </div>
     <div id="logList" class="log-list"></div>
   </section>

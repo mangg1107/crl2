@@ -346,8 +346,33 @@ textarea:focus {
   gap: 10px;
 }
 
-.game-console-head strong {
-  font-size: .92rem;
+.game-page-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.game-page-title h1 {
+  margin: 0;
+  font-size: clamp(1.65rem, 4vw, 2.35rem);
+  letter-spacing: -.045em;
+}
+
+.game-page-title a {
+  color: inherit;
+  text-underline-offset: .25em;
+}
+
+.game-console-head h2 {
+  margin: 0;
+  color: inherit;
+  font-size: 1.05rem;
+}
+
+#gameLogTitle {
+  scroll-margin-top: 5rem;
 }
 
 .game-console-step {
