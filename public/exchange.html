@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/styles.css">
   <script src="/ui.js"></script>
-  <script src="/access.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -224,7 +223,7 @@
     }
 
     async function loadPlayers() {
-      const res = await crlFetch('/api/players');
+      const res = await fetch('/api/players');
       const data = await readResponse(res);
 
       if (!res.ok || !Array.isArray(data) || !data.length) {
@@ -239,7 +238,7 @@
     }
 
     async function loadRates() {
-      const res = await crlFetch('/api/rates');
+      const res = await fetch('/api/rates');
       const data = await readResponse(res);
 
       if (!res.ok) {
@@ -482,7 +481,7 @@
         return;
       }
 
-      const res = await crlFetch('/api/chips/adjust', {
+      const res = await fetch('/api/chips/adjust', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -517,7 +516,7 @@
         return ui.notify('서로 다른 플레이어를 선택하세요.');
       }
 
-      const res = await crlFetch('/api/exchange', {
+      const res = await fetch('/api/exchange', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -553,7 +552,7 @@
         return;
       }
 
-      const res = await crlFetch('/api/balance/swap', {
+      const res = await fetch('/api/balance/swap', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -585,7 +584,7 @@
         return ui.notify('서로 다른 칩 색을 선택하세요.');
       }
 
-      const res = await crlFetch('/api/convert', {
+      const res = await fetch('/api/convert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -609,7 +608,7 @@
     }
 
     async function setRates() {
-      const res = await crlFetch('/api/rates', {
+      const res = await fetch('/api/rates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

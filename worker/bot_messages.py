@@ -77,10 +77,6 @@ def bet_body_candidates(value):
     return strip_period(body), fallback
 
 
-def is_bet_command(value, *, is_reply=False):
-    return bet_command_text(value, is_reply=is_reply) is not None
-
-
 def normalized_text(value):
     return "\n".join(line.rstrip() for line in value.replace("\r\n", "\n").split("\n")).strip()
 

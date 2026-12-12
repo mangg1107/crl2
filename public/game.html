@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/styles.css">
   <script src="/ui.js"></script>
-  <script src="/access.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -209,13 +208,12 @@
               <div id="formulaParticipantInputs"></div>
             </div>
 
-            <div class="hint" id="formulaRequiredHint">0~10 사이의 숫자 카드 6장과 연산자 +, -, ×(*), ÷(/), ^를 받습니다. 숫자 카드를 모두 한 번씩 사용하세요.</div>
+            <div class="hint">0~10 사이의 숫자 카드 6장과 연산자 +, -, ×(*), ÷(/), ^를 받습니다. 숫자 카드를 모두 한 번씩 사용하세요.</div>
             <div id="formulaSubmissionInputs"></div>
 
             <div class="hint">목표에 가장 가까운 참가자가 모인 칩을 받습니다. 동점이면 최대한 균등하게 나눕니다.</div>
 
             <button type="button" onclick="startFormulaHighLow()">조합 베팅 시작</button>
-            <button id="formulaFinalButton" type="button" onclick="dealFormulaHighLowFinalCard()" disabled style="display:none;">상태 갱신</button>
             <button id="formulaResolveButton" type="button" onclick="resolveFormulaHighLow()" disabled>제출한 수식 정산</button>
             <pre id="formulaHighLowState">진행 중인 조합 베팅이 없습니다.</pre>
           </div>
@@ -304,7 +302,6 @@
     const groupBlackjackSettleButton = document.getElementById('groupBlackjackSettleButton');
     const groupBlackjackResult = document.getElementById('groupBlackjackResult');
     const formulaHighLowStateBox = document.getElementById('formulaHighLowState');
-    const formulaFinalButton = document.getElementById('formulaFinalButton');
     const formulaResolveButton = document.getElementById('formulaResolveButton');
     const balanceHint = document.getElementById('balanceHint');
     const gameSection = document.getElementById('gameSection');
@@ -342,7 +339,7 @@
     async function loadGameResultsSetting() {
       gameResultsSettingFailed = false;
       try {
-        const res = await crlFetch('/api/settings/game-results');
+        const res = await fetch('/api/settings/game-results');
         const data = await readResponse(res);
 
         if (!res.ok || typeof data.enabled !== 'boolean') {
@@ -378,7 +375,7 @@
       renderGameResultsSetting();
 
       try {
-        const res = await crlFetch('/api/settings/game-results', {
+        const res = await fetch('/api/settings/game-results', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: nextEnabled })
@@ -400,7 +397,7 @@
     }
 
     async function loadPlayers() {
-      const res = await crlFetch('/api/players');
+      const res = await fetch('/api/players');
       const data = await readResponse(res);
       if (!res.ok || !Array.isArray(data)) throw new Error(data.error || '참가자를 불러오지 못했습니다.');
       if (!data.length) throw new Error('등록된 참가자가 없습니다. 참가자 시트를 확인하세요.');
@@ -858,11 +855,6 @@
       return true;
     }
 
-    function updateFormulaRequiredInputs() {
-      document.getElementById('formulaRequiredHint').textContent =
-        '0~10 사이의 숫자 카드 6장과 연산자 +, -, ×(*), ÷(/), ^를 받습니다. 숫자 카드를 모두 한 번씩 사용하세요.';
-    }
-
     function formatCombinationOperatorsForDisplay(operators = []) {
       return (operators || [])
         .map((operator) => {
@@ -1064,7 +1056,7 @@
     }
 
     async function loadLogs() {
-      const res = await crlFetch('/api/logs?limit=100');
+      const res = await fetch('/api/logs?limit=100');
       const logs = await res.json();
       if (!res.ok || !Array.isArray(logs)) throw new Error('로그를 불러오지 못했습니다.');
       renderLogs(logs);
@@ -1284,7 +1276,6 @@ ${playerLabel}: ${player.name || '-'}
       document.getElementById('playerField').style.display = isRussianRoulette || isPvp || isGroupBlackjack || isFormulaHighLow ? 'none' : 'block';
       updatePvpControls(latestPvpState);
       updateGroupBlackjackControls();
-      formulaFinalButton.disabled = !activeFormulaHighLowSessionId;
       formulaResolveButton.disabled = !activeFormulaHighLowSessionId;
 
       if (isRoulette) {
@@ -1305,7 +1296,6 @@ ${playerLabel}: ${player.name || '-'}
 
       if (isFormulaHighLow) {
         updateFormulaHighLowPlayers();
-        updateFormulaRequiredInputs();
       }
 
       updateBalanceHint();
@@ -1360,7 +1350,7 @@ ${playerLabel}: ${player.name || '-'}
               ? ''
         : '';
 
-      const res = await crlFetch('/api/game', {
+      const res = await fetch('/api/game', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1422,7 +1412,7 @@ ${playerLabel}: ${player.name || '-'}
         return;
       }
 
-      const res = await crlFetch(gameType === 'pvpbaccarat' ? '/api/pvp-baccarat/start' : '/api/pvp-blackjack/start', {
+      const res = await fetch(gameType === 'pvpbaccarat' ? '/api/pvp-baccarat/start' : '/api/pvp-blackjack/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1442,7 +1432,7 @@ ${playerLabel}: ${player.name || '-'}
     }
 
     async function pvpAction(action) {
-      const res = await crlFetch('/api/pvp/action', {
+      const res = await fetch('/api/pvp/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: activePvpSessionId, action })
@@ -1538,7 +1528,7 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
       updateGroupBlackjackControls();
 
       try {
-        const res = await crlFetch('/api/group-blackjack/settle', {
+        const res = await fetch('/api/group-blackjack/settle', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
@@ -1586,7 +1576,7 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         return;
       }
 
-      const res = await crlFetch('/api/formula-high-low/start', {
+      const res = await fetch('/api/formula-high-low/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1600,27 +1590,6 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
       }
 
       activeFormulaHighLowSessionId = data.state.id;
-      clearFormulaHighLowFormulaInputs();
-      updateFormulaRequiredInputs();
-      renderFormulaHighLowState(data.state);
-      renderLogs(data.logs);
-      mergeGamePlayers(data);
-    }
-
-    async function dealFormulaHighLowFinalCard() {
-      const res = await crlFetch('/api/formula-high-low/final-card', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: activeFormulaHighLowSessionId })
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
-
       renderFormulaHighLowState(data.state);
       renderLogs(data.logs);
       mergeGamePlayers(data);
@@ -1636,7 +1605,7 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         return;
       }
 
-      const res = await crlFetch('/api/formula-high-low/resolve', {
+      const res = await fetch('/api/formula-high-low/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1657,10 +1626,6 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
       mergeGamePlayers(data);
       activeFormulaHighLowSessionId = null;
       alert(`${data.state.result || '조합 베팅 정산 완료'}${data.state.resultChipTexts?.length ? `\n${data.state.resultChipTexts.join('\n')}` : ''}`);
-    }
-
-    function clearFormulaHighLowFormulaInputs() {
-      document.getElementById('formulaSubmissionInputs').innerHTML = '';
     }
 
     function getFormulaSubmissions() {
@@ -1731,7 +1696,6 @@ ${participantText || '참가자 없음'}
 결과: ${state.result || '진행 중'}${state.resultChipTexts?.length ? `\n정산 칩:\n${state.resultChipTexts.join('\n')}` : ''}`;
 
       renderFormulaSubmissionInputs(state);
-      formulaFinalButton.disabled = true;
       formulaResolveButton.disabled = state.stage !== 'input';
     }
 
@@ -1754,7 +1718,7 @@ ${participantText || '참가자 없음'}
         participantIds
       };
 
-      const res = await crlFetch('/api/russian-roulette/start', {
+      const res = await fetch('/api/russian-roulette/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1774,7 +1738,7 @@ ${participantText || '참가자 없음'}
     }
 
     async function pullRussianRouletteTrigger() {
-      const res = await crlFetch('/api/russian-roulette/trigger', {
+      const res = await fetch('/api/russian-roulette/trigger', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId: activeRussianRouletteSessionId })
@@ -1822,7 +1786,7 @@ ${participantText || '참가자 없음'}
         return;
       }
 
-      const res = await crlFetch('/api/baccarat/start', {
+      const res = await fetch('/api/baccarat/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1847,7 +1811,7 @@ ${participantText || '참가자 없음'}
 
     async function baccaratAction(action) {
       const playerId = activeBaccaratPlayerId || Number(document.getElementById('playerId').value);
-      const res = await crlFetch('/api/baccarat/action', {
+      const res = await fetch('/api/baccarat/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerId, action })
@@ -1891,7 +1855,7 @@ ${participantText || '참가자 없음'}
         return;
       }
 
-      const res = await crlFetch('/api/blackjack/start', {
+      const res = await fetch('/api/blackjack/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -1912,7 +1876,7 @@ ${participantText || '참가자 없음'}
 
     async function blackjackAction(action) {
       const playerId = activeBlackjackPlayerId || Number(document.getElementById('playerId').value);
-      const res = await crlFetch('/api/blackjack/action', {
+      const res = await fetch('/api/blackjack/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ playerId, action })

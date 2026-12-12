@@ -326,6 +326,19 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   });
   assert.equal(unrecordedFormula.state.stage, 'input');
   assert.equal(unrecordedFormula.state.recorded ?? unrecordedFormula.recorded, false);
+  const { id: sessionId, participants, target } = unrecordedFormula.state;
+  const resolved = await post('/api/formula-high-low/resolve', {
+    sessionId,
+    submissions: participants.map(({ id, numbers }) => ({ playerId: id, formula: numbers.join(' + ') }))
+  });
+  assert.equal(resolved.state.stage, 'done');
+  assert.equal(resolved.recorded, false);
+  const distances = participants.map(({ numbers }) =>
+    Math.abs(numbers.reduce((sum, number) => sum + number, 0) - target));
+  assert.deepEqual(resolved.state.participants.map(p => p.evaluation.distance), distances.map(String));
+  assert.deepEqual(resolved.winnerIds, participants
+    .filter((_, index) => distances[index] === Math.min(...distances))
+    .map(p => p.id));
 
   const unrecordedPvp = await post('/api/pvp-blackjack/start', {
     playerId: 1,

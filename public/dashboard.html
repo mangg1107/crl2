@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/styles.css">
   <script src="/ui.js"></script>
-  <script src="/access.js"></script>
 </head>
 <body>
   <header class="site-header">
@@ -171,7 +170,7 @@
     }
 
     async function getData(path) {
-      const res = await crlFetch(path);
+      const res = await fetch(path);
       if (!res.ok) throw new Error('데이터를 불러오지 못했습니다.');
       return res.json();
     }
@@ -216,7 +215,7 @@
     async function logBalance(playerId, button) {
       button.disabled = true;
       try {
-        const res = await crlFetch('/api/balance-log', {
+        const res = await fetch('/api/balance-log', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId })
