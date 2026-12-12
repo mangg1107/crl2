@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>CRL2 · BAND 게임 운영</title>
+  <title>CRL2 · BAND 운영</title>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/crl.css">
-  <script src="/access.js" defer></script>
+  <script src="/ui.js"></script>
+  <script src="/access.js"></script>
   <script src="/crl.js" defer></script>
 </head>
 <body>
@@ -18,34 +20,39 @@
         <a href="/game.html">웹 게임</a>
         <a href="/exchange.html">환전</a>
       </div>
+      <button type="button" id="theme-toggle">다크 모드</button>
     </nav>
   </header>
+
   <main class="frame workspace">
-    <header class="page-header page-header-actions-only">
-      <div class="page-header-actions worker" aria-label="봇 제어">
+    <header class="page-header">
+      <h1>BAND 운영</h1>
+      <div class="page-actions worker" role="group" aria-label="봇 제어">
         <span class="status" id="status" role="status">연결 확인 중</span>
-        <button class="primary" type="button" id="toggle" disabled>봇 시작</button>
+        <button type="button" id="toggle" disabled>봇 시작</button>
       </div>
     </header>
     <p class="notice" id="server-note" role="status" hidden></p>
-
-    <div class="layout">
-      <div class="main-column">
+    <div class="columns">
+      <div class="stack">
         <section class="panel" aria-labelledby="players-title">
-          <div class="panel-title">
-            <h2 id="players-title">참가자 연결</h2>
-            <span id="player-count" class="count" hidden></span>
-          </div>
+          <div class="panel-title"><h2 id="players-title">참가자 연결</h2></div>
           <form id="bind">
-            <label>BAND 표시 이름<input id="band-name" type="text" maxlength="80" autocomplete="off" required></label>
+            <label>BAND 표시 이름<input id="band-name" placeholder="표시 이름 입력" maxlength="80" autocomplete="off" aria-describedby="name-hint" required></label>
             <label>RLCM 참가자<select id="player" required disabled><option value="">참가자 불러오는 중</option></select></label>
-            <button id="bind-button" class="primary" disabled>연결</button>
+            <button id="bind-button" disabled>연결하기</button>
           </form>
-          <p class="hint">밴드 안에서 고유한 표시 이름을 사용해 주세요.</p>
+          <p class="hint" id="name-hint">밴드 안에서 고유한 표시 이름을 사용해 주세요.</p>
           <p class="message" id="binding-note" role="status"></p>
+        </section>
+        <section class="panel directory" aria-labelledby="directory-title">
+          <div class="panel-title">
+            <h2 id="directory-title">연결된 참가자 <span id="player-count" class="badge" hidden></span></h2>
+            <label class="search"><input type="search" id="binding-search" placeholder="이름 또는 ID 검색" aria-label="연결된 참가자 검색"></label>
+          </div>
           <div class="table-wrap">
-            <table>
-              <thead><tr><th scope="col">BAND 표시 이름</th><th scope="col">RLCM 참가자</th><th scope="col">게임 상태</th><th scope="col"><span class="sr-only">관리</span></th></tr></thead>
+            <table aria-labelledby="directory-title">
+              <thead><tr><th scope="col">BAND 표시 이름</th><th scope="col">RLCM 참가자</th><th scope="col">게임 상태</th><th scope="col">관리</th></tr></thead>
               <tbody id="bindings"><tr><td colspan="4">참가자 연결을 불러오는 중입니다.</td></tr></tbody>
             </table>
           </div>
@@ -56,17 +63,41 @@
         </section>
       </div>
       <aside class="panel guide" aria-labelledby="guide-title">
-        <div class="panel-title"><h2 id="guide-title">대댓글 명령</h2></div>
-        <p class="hint">ALEA가 올린 원댓글 첫 줄로 종목을 구분합니다. 값 사이에 쉼표, 띄어쓰기, /를 쓸 수 있습니다.</p>
+        <div class="guide-head">
+          <h2 id="guide-title">대댓글 명령어</h2>
+          <p>예시를 눌러 복사하세요.</p>
+        </div>
         <dl>
-          <dt>참가자 확인</dt><dd><code>확인</code></dd>
-          <dt>룰렛</dt><dd><code>블루 10 / 루즈</code><small>칩 색은 수량 앞에 적습니다. 대상은 레드/루즈, 블랙/느와르, 이븐/짝, 오드/홀을 인식합니다.</small></dd>
-          <dt>바카라</dt><dd><code>10, 플레이어</code><small>플레이어, 뱅커, 타이 중 선택</small></dd>
-          <dt>블랙잭</dt><dd><code>화이트 / 10</code></dd>
-          <dt>환전</dt><dd><code>레드, 5, 그린</code><small>환전할 칩 색, 수량, 받을 칩 색</small></dd>
-          <dt>바카라·블랙잭 진행</dt><dd><code>히트</code><code>스탠드</code></dd>
-          <dt>내 게임 확인</dt><dd><code>상태</code></dd>
+          <div>
+            <dt>참가자 확인</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="확인 복사"><code>확인</code></button></dd>
+          </div>
+          <div>
+            <dt>룰렛</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="블루 10 / 루즈 복사"><code>블루 10 / 루즈</code></button><p>번호 또는 레드·루즈, 블랙·느와르, 이븐·짝, 오드·홀 중 선택</p></dd>
+          </div>
+          <div>
+            <dt>바카라</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="10, 플레이어 복사"><code>10, 플레이어</code></button><p>플레이어, 뱅커, 타이 중 선택</p></dd>
+          </div>
+          <div>
+            <dt>블랙잭</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="화이트 / 10 복사"><code>화이트 / 10</code></button></dd>
+          </div>
+          <div>
+            <dt>환전</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="레드, 5, 그린 복사"><code>레드, 5, 그린</code></button><p>보낼 칩 색, 수량, 받을 칩 색 순서</p></dd>
+          </div>
+          <div>
+            <dt>바카라·블랙잭 진행</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="히트 복사"><code>히트</code></button><button type="button" title="명령어 복사" aria-label="스탠드 복사"><code>스탠드</code></button></dd>
+          </div>
+          <div>
+            <dt>내 게임 확인</dt>
+            <dd><button type="button" title="명령어 복사" aria-label="상태 복사"><code>상태</code></button></dd>
+          </div>
         </dl>
+        <p class="hint">ALEA가 쓴 원댓글의 첫 줄로 게임을 구분합니다. 칩 색은 수량 앞에 쓰고 쉼표, 공백 또는 /로 구분하세요.</p>
       </aside>
     </div>
   </main>

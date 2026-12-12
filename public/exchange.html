@@ -1,10 +1,12 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ko">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRL2 · 환전</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/ui.js"></script>
   <script src="/access.js"></script>
 </head>
 <body>
@@ -17,167 +19,167 @@
         <a href="/game.html">웹 게임</a>
         <a href="/exchange.html" aria-current="page">환전</a>
       </div>
+      <button type="button" id="theme-toggle">다크 모드</button>
     </nav>
   </header>
 
   <main class="frame workspace">
-  <div class="section">
-    <h2>유저 칩 추가/감소</h2>
-
-    <div class="form-row">
-      <label>플레이어</label>
-      <select id="adjustPlayer" onchange="updateAdjustHint()"></select>
-    </div>
-
-    <div class="form-row">
-      <label>조정 방식</label>
-      <select id="adjustAction" onchange="updateAdjustHint()">
-        <option value="add">추가</option>
-        <option value="subtract">감소</option>
-      </select>
-    </div>
-
-    <div class="form-row">
-      <label>칩 색</label>
-      <select id="adjustColor" onchange="renderPlayerOptions(); updateAdjustHint()">
-        <option value="red">Red</option>
-        <option value="blue">Blue</option>
-        <option value="green">Green</option>
-        <option value="yellow">Yellow</option>
-        <option value="white">White</option>
-      </select>
-    </div>
-
-    <div class="form-row">
-      <label>수량</label>
-      <input id="adjustAmount" type="number" min="1" step="1" placeholder="1" oninput="updateAdjustHint()" />
-    </div>
-
-    <button onclick="adjustChip()">적용</button>
-    <div class="hint" id="adjustHint"></div>
-  </div>
-
-  <div class="section">
-    <h2>플레이어 간 칩 이동</h2>
-
-    <div class="form-row">
-      <label>보내는 플레이어</label>
-      <select id="fromPlayer" onchange="updateMoveHint()"></select>
-    </div>
-
-    <div class="form-row">
-      <label>받는 플레이어</label>
-      <select id="toPlayer" onchange="updateMoveHint()"></select>
-    </div>
-
-    <div class="form-row">
-      <label>칩 색</label>
-      <select id="moveColor" onchange="renderPlayerOptions(); updateMoveHint()">
-        <option value="red">Red</option>
-        <option value="blue">Blue</option>
-        <option value="green">Green</option>
-        <option value="yellow">Yellow</option>
-        <option value="white">White</option>
-      </select>
-    </div>
-
-    <div class="form-row">
-      <label>수량</label>
-      <input id="moveAmount" type="number" min="1" step="1" placeholder="1" oninput="updateMoveHint()" />
-    </div>
-
-    <button onclick="sendChip()">전송</button>
-    <div class="hint" id="moveHint"></div>
-  </div>
-
-  <div class="section">
-    <h2>플레이어 잔고 교환</h2>
-
-    <div class="form-row">
-      <label>A 캐릭터</label>
-      <select id="swapPlayerA" onchange="updateSwapHint()"></select>
-    </div>
-
-    <div class="form-row">
-      <label>B 캐릭터</label>
-      <select id="swapPlayerB" onchange="updateSwapHint()"></select>
-    </div>
-
-    <button onclick="swapBalances()">잔고 교환</button>
-    <div class="hint" id="swapHint"></div>
-  </div>
-
-  <div class="section">
-    <h2>색 변환 환전</h2>
-
-    <div class="form-row">
-      <label>플레이어</label>
-      <select id="convertPlayer" onchange="updateConvertHint()"></select>
-    </div>
-
-    <div class="form-row">
-      <label>변환 전</label>
-      <select id="fromColor" onchange="renderPlayerOptions(); updateConvertHint()">
-        <option value="red">Red</option>
-        <option value="blue">Blue</option>
-        <option value="green">Green</option>
-        <option value="yellow">Yellow</option>
-        <option value="white">White</option>
-      </select>
-    </div>
-
-    <div class="form-row">
-      <label>변환 후</label>
-      <select id="toColor" onchange="updateConvertHint()">
-        <option value="red">Red</option>
-        <option value="blue">Blue</option>
-        <option value="green">Green</option>
-        <option value="yellow">Yellow</option>
-        <option value="white">White</option>
-      </select>
-    </div>
-
-    <div class="form-row">
-      <label>수량</label>
-      <input id="convertAmount" type="number" min="1" step="1" placeholder="1" oninput="updateConvertHint()" />
-    </div>
-
-    <button onclick="convertChip()">환전</button>
-    <div class="hint" id="convertHint"></div>
-  </div>
-
-  <div class="section">
-    <h2>관리자 환율 설정</h2>
-
-    <div class="form-row">
-      <label>Red 가치</label>
-      <input id="rateRed" type="number" min="1" step="1" />
-    </div>
-
-    <div class="form-row">
-      <label>Blue 가치</label>
-      <input id="rateBlue" type="number" min="1" step="1" />
-    </div>
-
-    <div class="form-row">
-      <label>Green 가치</label>
-      <input id="rateGreen" type="number" min="1" step="1" />
-    </div>
-
-    <div class="form-row">
-      <label>Yellow 가치</label>
-      <input id="rateYellow" type="number" min="1" step="1" />
-    </div>
-
-    <div class="form-row">
-      <label>White 가치</label>
-      <input id="rateWhite" type="number" min="1" step="1" />
-    </div>
-
-    <button onclick="setRates()">비율 적용</button>
-    <button onclick="randomizeRates()">환율 랜덤</button>
-  </div>
-
+    <header class="page-header">
+      <h1>환전</h1>
+      <a class="button compact" href="/dashboard.html">보유량 확인</a>
+    </header>
+    <p id="exchange-error" class="notice" role="alert" data-error hidden></p>
+    <fieldset id="exchange-controls" class="columns" aria-label="환전 관리">
+      <div class="panel transactions">
+        <div class="view-switch" role="group" aria-label="작업 선택">
+          <button type="button" aria-controls="adjustView" aria-pressed="true">칩 조정</button>
+          <button type="button" aria-controls="moveView" aria-pressed="false">칩 이동</button>
+          <button type="button" aria-controls="swapView" aria-pressed="false">잔고 교환</button>
+          <button type="button" aria-controls="convertView" aria-pressed="false">색상 환전</button>
+        </div>
+        <section id="adjustView">
+          <h2>칩 추가·감소</h2>
+          <div class="fields">
+            <div class="form-row full">
+              <label for="adjustPlayer">플레이어</label>
+              <select id="adjustPlayer" onchange="updateAdjustHint()"></select>
+            </div>
+            <div class="form-row full">
+              <label for="adjustAction">조정 방식</label>
+              <select id="adjustAction" onchange="updateAdjustHint()">
+                <option value="add">추가</option>
+                <option value="subtract">감소</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="adjustColor">칩 색</label>
+              <select id="adjustColor" onchange="renderPlayerOptions(); updateAdjustHint()">
+                <option value="red">Red</option>
+                <option value="blue">Blue</option>
+                <option value="green">Green</option>
+                <option value="yellow">Yellow</option>
+                <option value="white">White</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="adjustAmount">수량</label>
+              <input id="adjustAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="수량 입력" oninput="updateAdjustHint()" />
+            </div>
+          </div>
+          <div class="preview" id="adjustHint" role="status"></div>
+          <button type="button" onclick="runAction(adjustChip, this)" disabled>조정 적용</button>
+        </section>
+        <section id="moveView" hidden>
+          <h2>플레이어 간 칩 이동</h2>
+          <div class="fields">
+            <div class="form-row">
+              <label for="fromPlayer">보내는 플레이어</label>
+              <select id="fromPlayer" onchange="updateMoveHint()"></select>
+            </div>
+            <div class="form-row">
+              <label for="toPlayer">받는 플레이어</label>
+              <select id="toPlayer" onchange="updateMoveHint()"></select>
+            </div>
+            <div class="form-row">
+              <label for="moveColor">칩 색</label>
+              <select id="moveColor" onchange="renderPlayerOptions(); updateMoveHint()">
+                <option value="red">Red</option>
+                <option value="blue">Blue</option>
+                <option value="green">Green</option>
+                <option value="yellow">Yellow</option>
+                <option value="white">White</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="moveAmount">수량</label>
+              <input id="moveAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="수량 입력" oninput="updateMoveHint()" />
+            </div>
+          </div>
+          <div class="preview" id="moveHint" role="status"></div>
+          <button type="button" onclick="runAction(sendChip, this)" disabled>칩 보내기</button>
+        </section>
+        <section id="swapView" hidden>
+          <h2>플레이어 잔고 교환</h2>
+          <div class="fields">
+            <div class="form-row">
+              <label for="swapPlayerA">A 캐릭터</label>
+              <select id="swapPlayerA" onchange="updateSwapHint()"></select>
+            </div>
+            <div class="form-row">
+              <label for="swapPlayerB">B 캐릭터</label>
+              <select id="swapPlayerB" onchange="updateSwapHint()"></select>
+            </div>
+          </div>
+          <div class="preview" id="swapHint" role="status"></div>
+          <button type="button" onclick="runAction(swapBalances, this)" disabled>잔고 교환</button>
+        </section>
+        <section id="convertView" hidden>
+          <h2>칩 색상 환전</h2>
+          <div class="fields">
+            <div class="form-row full">
+              <label for="convertPlayer">플레이어</label>
+              <select id="convertPlayer" onchange="updateConvertHint()"></select>
+            </div>
+            <div class="form-row">
+              <label for="fromColor">변환 전</label>
+              <select id="fromColor" onchange="renderPlayerOptions(); updateConvertHint()">
+                <option value="red">Red</option>
+                <option value="blue">Blue</option>
+                <option value="green">Green</option>
+                <option value="yellow">Yellow</option>
+                <option value="white">White</option>
+              </select>
+            </div>
+            <div class="form-row">
+              <label for="toColor">변환 후</label>
+              <select id="toColor" onchange="updateConvertHint()">
+                <option value="red">Red</option>
+                <option value="blue">Blue</option>
+                <option value="green">Green</option>
+                <option value="yellow">Yellow</option>
+                <option value="white">White</option>
+              </select>
+            </div>
+            <div class="form-row full">
+              <label for="convertAmount">수량</label>
+              <input id="convertAmount" type="number" min="1" step="1" inputmode="numeric" placeholder="수량 입력" oninput="updateConvertHint()" />
+            </div>
+          </div>
+          <div class="preview" id="convertHint" role="status"></div>
+          <button type="button" onclick="runAction(convertChip, this)" disabled>환전하기</button>
+        </section>
+      </div>
+      <aside class="panel rates">
+        <div class="panel-title"><h2>환율 설정</h2></div>
+        <fieldset id="rate-settings" disabled aria-label="칩별 가치 설정">
+          <div class="rate-head"><span>칩 색상</span><span>칩 1개당 가치</span></div>
+          <div class="rate">
+            <label for="rateRed">Red</label>
+            <input id="rateRed" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="rate">
+            <label for="rateBlue">Blue</label>
+            <input id="rateBlue" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="rate">
+            <label for="rateGreen">Green</label>
+            <input id="rateGreen" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="rate">
+            <label for="rateYellow">Yellow</label>
+            <input id="rateYellow" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="rate">
+            <label for="rateWhite">White</label>
+            <input id="rateWhite" type="number" min="1" step="1" inputmode="numeric">
+          </div>
+          <div class="rate-actions">
+            <button type="button" class="secondary" onclick="runAction(randomizeRates, this)">무작위 적용</button>
+            <button type="button" onclick="runAction(setRates, this)">환율 적용</button>
+          </div>
+        </fieldset>
+      </aside>
+    </fieldset>
   </main>
   <script>
     let players = [];
@@ -189,6 +191,27 @@
       yellow: 'Yellow',
       white: 'White'
     };
+
+    function showError(text) {
+      const error = document.getElementById('exchange-error');
+      error.textContent = text;
+      error.hidden = false;
+    }
+
+    async function runAction(action, button) {
+      const form = document.getElementById('exchange-controls');
+      const label = button.textContent;
+      form.disabled = true;
+      button.textContent = '처리 중…';
+      try {
+        await action();
+      } catch {
+        showError('처리 결과를 확인할 수 없습니다. 다시 적용하기 전에 새로고침해서 잔고와 환율을 확인하세요.');
+      } finally {
+        button.textContent = label;
+        form.disabled = false;
+      }
+    }
 
     async function readResponse(res) {
       const text = await res.text();
@@ -204,12 +227,13 @@
       const res = await crlFetch('/api/players');
       const data = await readResponse(res);
 
-      if (!res.ok) {
-        alert(data.error || '플레이어를 불러오지 못했습니다.');
+      if (!res.ok || !Array.isArray(data) || !data.length) {
+        showError(data.error || '등록된 플레이어가 없습니다. 참가자 시트를 확인하세요.');
         return;
       }
 
-      players = Array.isArray(data) ? data : [];
+      players = data;
+      document.querySelectorAll('.transactions section > button').forEach(button => { button.disabled = false; });
       renderPlayerOptions();
       updateHints();
     }
@@ -219,10 +243,11 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert(data.error || '칩 가치를 불러오지 못했습니다.');
+        showError(data.error || '칩 가치를 불러오지 못했습니다.');
         return;
       }
 
+      document.getElementById('rate-settings').disabled = false;
       rates = data;
       document.getElementById('rateRed').value = rates.red;
       document.getElementById('rateBlue').value = rates.blue;
@@ -270,16 +295,14 @@
     }
 
     function formatPlayerOption(player, color) {
-      return `${player.name} (#${player.id}) - ${CHIP_LABELS[color]}:${getChipBalance(player, color)}`;
+      return `${player.name} (#${player.id}) · ${CHIP_LABELS[color]} ${getChipBalance(player, color)}개`;
     }
 
     function setSelectOptions(selectId, color) {
       const select = document.getElementById(selectId);
       const selectedValue = select.value;
 
-      select.innerHTML = players
-        .map((player) => `<option value="${player.id}">${formatPlayerOption(player, color)}</option>`)
-        .join('');
+      select.replaceChildren(...players.map(player => new Option(formatPlayerOption(player, color), player.id)));
 
       if (players.some((player) => String(player.id) === selectedValue)) {
         select.value = selectedValue;
@@ -290,9 +313,7 @@
       const select = document.getElementById(selectId);
       const selectedValue = select.value;
 
-      select.innerHTML = players
-        .map((player) => `<option value="${player.id}">${player.name} (#${player.id}) - 총 가치:${getTotalValue(player)}</option>`)
-        .join('');
+      select.replaceChildren(...players.map(player => new Option(`${player.name} (#${player.id}) · 총 가치 ${getTotalValue(player)}`, player.id)));
 
       if (players.some((player) => String(player.id) === selectedValue)) {
         select.value = selectedValue;
@@ -343,56 +364,50 @@
       const nextBalance = Number.isFinite(amount) && amount > 0
         ? action === 'add' ? balance + amount : balance - amount
         : balance;
-      const status = action === 'subtract' && nextBalance < 0 ? ' / 잔고 부족' : '';
-
-      document.getElementById('adjustHint').textContent = player
-        ? `현재 ${CHIP_LABELS[color]} ${balance}개 / 적용 후 ${nextBalance}개${status}`
+      const hint = document.getElementById('adjustHint');
+      hint.toggleAttribute('data-error', nextBalance < 0);
+      hint.textContent = player
+        ? `${CHIP_LABELS[color]} 보유 ${balance}개 → 적용 후 ${nextBalance}개${nextBalance < 0 ? ' · 잔고 부족' : ''}`
         : '';
     }
 
     function updateMoveHint() {
       const from = getPlayerById(document.getElementById('fromPlayer').value);
+      const to = getPlayerById(document.getElementById('toPlayer').value);
       const color = document.getElementById('moveColor').value;
-      const amount = getChipAmount(document.getElementById('moveAmount').value);
+      const amount = Math.max(0, getChipAmount(document.getElementById('moveAmount').value));
+      const hint = document.getElementById('moveHint');
       const balance = getChipBalance(from, color);
-      const status = Number.isFinite(amount) && amount > 0 && balance < amount ? '부족' : '가능';
-
-      document.getElementById('moveHint').textContent = from
-        ? `보내는 플레이어 보유: ${CHIP_LABELS[color]} ${balance}개 (${status})`
-        : '';
+      const receiving = getChipBalance(to, color);
+      hint.toggleAttribute('data-error', balance < amount);
+      hint.textContent = !from || !to ? '' : from.id === to.id
+        ? '보내는 사람과 받는 사람을 다르게 선택하세요.'
+        : `${CHIP_LABELS[color]} · ${from.name} ${balance} → ${balance - amount}개  /  ${to.name} ${receiving} → ${receiving + amount}개${balance < amount ? ' · 잔고 부족' : ''}`;
     }
 
     function updateSwapHint() {
       const first = getPlayerById(document.getElementById('swapPlayerA').value);
       const second = getPlayerById(document.getElementById('swapPlayerB').value);
       const hint = document.getElementById('swapHint');
-
-      if (!first || !second) {
-        hint.textContent = '';
-        return;
-      }
-
-      if (first.id === second.id) {
-        hint.textContent = '서로 다른 플레이어를 선택하세요.';
-        return;
-      }
-
-      hint.textContent = `${first.name}: ${formatChipSummary(first)} ↔ ${second.name}: ${formatChipSummary(second)}`;
+      hint.textContent = !first || !second ? '' : first.id === second.id
+        ? '서로 다른 플레이어를 선택하세요.'
+        : `두 플레이어의 모든 칩을 교환합니다.\n${first.name} · ${formatChipSummary(first)}\n${second.name} · ${formatChipSummary(second)}`;
     }
 
     function updateConvertHint() {
       const player = getPlayerById(document.getElementById('convertPlayer').value);
-      const fromColor = document.getElementById('fromColor').value;
-      const toColor = document.getElementById('toColor').value;
+      const from = document.getElementById('fromColor').value;
+      const to = document.getElementById('toColor').value;
       const amount = getChipAmount(document.getElementById('convertAmount').value);
-      const balance = getChipBalance(player, fromColor);
-      const result = Number.isFinite(amount) && amount > 0 && rates[fromColor] && rates[toColor]
-        ? Math.floor((amount * rates[fromColor]) / rates[toColor])
-        : '-';
-
-      document.getElementById('convertHint').textContent = player
-        ? `보유 ${CHIP_LABELS[fromColor]} ${balance}개 / 예상 지급 ${CHIP_LABELS[toColor]} ${result}개`
-        : '';
+      const balance = getChipBalance(player, from);
+      const result = amount > 0 && rates[from] && rates[to]
+        ? Math.floor(amount * rates[from] / rates[to]) : null;
+      const hint = document.getElementById('convertHint');
+      const warning = amount > balance ? '잔고 부족' : result === 0 ? '환전 수량을 늘려 주세요.' : '';
+      hint.toggleAttribute('data-error', from !== to && Boolean(warning));
+      hint.textContent = !player ? '' : from === to
+        ? '변환 전과 후의 칩 색을 다르게 선택하세요.'
+        : `${CHIP_LABELS[from]} 보유 ${balance}개 · 예상 지급 ${CHIP_LABELS[to]} ${result ?? '–'}개${warning ? ' · ' + warning : ''}`;
     }
 
     function fallbackCopyText(text) {
@@ -453,17 +468,17 @@
       const amount = getChipAmount(document.getElementById('adjustAmount').value);
 
       if (!Number.isFinite(amount) || amount <= 0) {
-        alert('조정 수량을 1 이상으로 입력하세요.');
+        ui.notify('조정 수량을 1 이상으로 입력하세요.');
         return;
       }
 
       if (!player) {
-        alert('플레이어를 선택하세요.');
+        ui.notify('플레이어를 선택하세요.');
         return;
       }
 
       if (action === 'subtract' && getChipBalance(player, color) < amount) {
-        alert('보유 칩이 부족합니다.');
+        ui.notify('보유 칩이 부족합니다.');
         return;
       }
 
@@ -481,21 +496,25 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert([data.error || '칩 조정 실패', data.detail].filter(Boolean).join('\n'));
+        ui.notify([data.error || '칩 조정 실패', data.detail].filter(Boolean).join('\n'));
         return;
       }
 
       mergePlayers(data.players);
       const copied = await copyBalanceText(data, data.players);
-      alert(`${action === 'add' ? '칩 추가 완료' : '칩 감소 완료'}${getCopyMessage(copied)}`);
+      ui.notify(`${action === 'add' ? '칩 추가 완료' : '칩 감소 완료'}${getCopyMessage(copied)}`);
     }
 
     async function sendChip() {
       const amount = getChipAmount(document.getElementById('moveAmount').value);
 
       if (!Number.isFinite(amount) || amount <= 0) {
-        alert('이동 수량을 1 이상으로 입력하세요.');
+        ui.notify('이동 수량을 1 이상으로 입력하세요.');
         return;
+      }
+
+      if (document.getElementById('fromPlayer').value === document.getElementById('toPlayer').value) {
+        return ui.notify('서로 다른 플레이어를 선택하세요.');
       }
 
       const res = await crlFetch('/api/exchange', {
@@ -512,12 +531,12 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert([data.error || '칩 이동 실패', data.detail].filter(Boolean).join('\n'));
+        ui.notify([data.error || '칩 이동 실패', data.detail].filter(Boolean).join('\n'));
         return;
       }
 
       mergePlayers(data.players);
-      alert('칩 이동 완료');
+      ui.notify('칩 이동 완료');
     }
 
     async function swapBalances() {
@@ -525,12 +544,12 @@
       const secondId = Number(document.getElementById('swapPlayerB').value);
 
       if (!Number.isFinite(firstId) || !Number.isFinite(secondId)) {
-        alert('교환할 플레이어를 선택하세요.');
+        ui.notify('교환할 플레이어를 선택하세요.');
         return;
       }
 
       if (firstId === secondId) {
-        alert('서로 다른 플레이어를 선택하세요.');
+        ui.notify('서로 다른 플레이어를 선택하세요.');
         return;
       }
 
@@ -546,20 +565,24 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert([data.error || '잔고 교환 실패', data.detail].filter(Boolean).join('\n'));
+        ui.notify([data.error || '잔고 교환 실패', data.detail].filter(Boolean).join('\n'));
         return;
       }
 
       mergePlayers(data.players);
-      alert('잔고 교환 완료');
+      ui.notify('잔고 교환 완료');
     }
 
     async function convertChip() {
       const amount = getChipAmount(document.getElementById('convertAmount').value);
 
       if (!Number.isFinite(amount) || amount <= 0) {
-        alert('환전 수량을 1 이상으로 입력하세요.');
+        ui.notify('환전 수량을 1 이상으로 입력하세요.');
         return;
+      }
+
+      if (document.getElementById('fromColor').value === document.getElementById('toColor').value) {
+        return ui.notify('서로 다른 칩 색을 선택하세요.');
       }
 
       const res = await crlFetch('/api/convert', {
@@ -576,13 +599,13 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert([data.error || '환전 실패', data.detail].filter(Boolean).join('\n'));
+        ui.notify([data.error || '환전 실패', data.detail].filter(Boolean).join('\n'));
         return;
       }
 
       mergePlayers(data.players);
       const copied = await copyBalanceText(data, data.players);
-      alert(`환전 완료: ${data.result}개 지급${getCopyMessage(copied)}`);
+      ui.notify(`환전 완료: ${data.result}개 지급${getCopyMessage(copied)}`);
     }
 
     async function setRates() {
@@ -601,11 +624,11 @@
       const data = await readResponse(res);
 
       if (!res.ok) {
-        alert(data.error || '비율 적용 실패');
+        ui.notify(data.error || '비율 적용 실패');
         return;
       }
 
-      alert('비율 적용 완료');
+      ui.notify('비율 적용 완료');
       if (data.rates) {
         rates = data.rates;
         document.getElementById('rateRed').value = rates.red;
@@ -641,8 +664,8 @@
       await setRates();
     }
 
-    loadPlayers();
-    loadRates();
+    loadPlayers().catch(() => showError('플레이어를 불러오지 못했습니다. 새로고침해 주세요.'));
+    loadRates().catch(() => showError('환율을 불러오지 못했습니다. 새로고침해 주세요.'));
   </script>
 </body>
 </html>

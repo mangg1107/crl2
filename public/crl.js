@@ -7,6 +7,7 @@ let busy = false;
 let hasPlayers = false;
 let updatingBindings = false;
 let hosted = false;
+let connections = null;
 
 async function api(path, method = 'GET', data) {
   const response = await crlFetch(`/api/${path}`, {
@@ -28,6 +29,7 @@ function note(id, text, error = false) {
 function showStatus(info) {
   if (info.mode === 'hosted') {
     hosted = true;
+    $('status').dataset.state = 'hosted';
     $('status').textContent = 'Vercel 운영 모드';
     $('toggle').hidden = true;
     $('server-note').textContent = 'BAND 봇은 Windows에서 npm run worker로 실행하세요.';
@@ -55,6 +57,7 @@ async function updateStatus() {
   try {
     showStatus(await api('crl/status'));
   } catch {
+    $('status').dataset.state = 'failed';
     $('status').textContent = '서버 연결 끊김';
     $('toggle').disabled = true;
   }
@@ -66,12 +69,19 @@ function tableRow(values) {
   return row;
 }
 
-function showBindings(bindings) {
-  const rows = bindings.map(binding => {
+function showBindings() {
+  if (!connections) return;
+  const query = $('binding-search').value.trim().toLowerCase();
+  const rows = connections.filter(({ bandName, playerId }) =>
+    [bandName, names.get(playerId), '#' + playerId].some(value => String(value ?? '').toLowerCase().includes(query))
+  ).map(binding => {
     const activeGame = binding.activeGame === 'baccarat' ? '바카라' : '블랙잭';
-    const row = tableRow([binding.bandName, names.get(binding.playerId) || `#${binding.playerId}`,
-      binding.playing ? `${activeGame} 진행 중` : '게임 준비됨']);
-    row.cells[2].toggleAttribute('data-playing', binding.playing);
+    const row = tableRow([binding.bandName, names.get(binding.playerId) || `#${binding.playerId}`, '']);
+    const status = document.createElement('span');
+    status.className = 'status';
+    if (binding.playing) status.dataset.state = 'running';
+    status.textContent = binding.playing ? `${activeGame} 진행 중` : '대기 중';
+    row.cells[2].append(status);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'quiet';
@@ -83,20 +93,21 @@ function showBindings(bindings) {
     return row;
   });
   if (!rows.length) {
-    const empty = tableRow(['연결된 참가자가 없습니다.']);
+    const empty = tableRow([query ? '검색 결과가 없습니다.' : '연결된 참가자가 없습니다.']);
     empty.cells[0].colSpan = 4;
     rows.push(empty);
   }
   $('bindings').replaceChildren(...rows);
-  const playing = bindings.filter(binding => binding.playing).length;
-  $('player-count').textContent = `연결 ${bindings.length}명 · 진행 중 ${playing}명`;
+  const playing = connections.filter(binding => binding.playing).length;
+  $('player-count').textContent = `${connections.length}명 · 진행 중 ${playing}명`;
   $('player-count').hidden = false;
 }
 
 async function refreshBindings() {
   if (updatingBindings) return;
   try {
-    showBindings(await api('crl/bindings'));
+    connections = await api('crl/bindings');
+    showBindings();
   } catch (error) {
     if ($('player-count').hidden) {
       const row = tableRow(['참가자 연결을 불러오지 못했습니다.']);
@@ -116,6 +127,7 @@ async function loadPlayers() {
       $('player').add(new Option(`${player.name} · #${player.id}`, player.id));
     }
     hasPlayers = players.length > 0;
+    if (!hasPlayers) $('player').options[0].textContent = '등록된 참가자 없음';
   } catch (error) {
     $('player').replaceChildren(new Option('Google Sheets 설정 확인', ''));
     note('binding-note', error.message, true);
@@ -141,6 +153,11 @@ async function changeBinding(method, data) {
     await refreshBindings();
   }
 }
+
+$('binding-search').addEventListener('input', showBindings);
+document.querySelectorAll('.guide button').forEach(button => {
+  button.onclick = () => ui.copy(button.querySelector('code').textContent);
+});
 
 $('bind').addEventListener('submit', event => {
   event.preventDefault();
