@@ -146,18 +146,17 @@ test('legacy player migration preserves investigation limits and row offsets acr
     [[1, 20, 0], [2, 10, 1]]);
 });
 
-test('the midnight cron, worker and concurrent settlements share one daily Sheets allowance', async () => {
+test('concurrent settlements read the Sheets allowance without any server reset or N writes', async () => {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   const resetPath = '/api/crl/internal/investigation-reset';
-  assert.deepEqual(require('../vercel.json').crons, [{ path: resetPath, schedule: '0 15 * * *' }]);
-  const player = [1, 'A', 'A', 5, 0, 0, 0, 0, 10, 10, 10, 10, 10, 0];
+  assert.ok(!require('../vercel.json').crons?.some(cron => cron.path === resetPath));
+  const player = [1, 'A', 'A', 5, 0, 0, 0, 0, 10, 10, 10, 10, 10, 3];
   const header = ['id', 'name', 'team', 'red', 'blue', 'green', 'yellow', 'white',
     'rouletteLimit', 'highlowLimit', 'baccaratLimit', 'blackjackLimit', 'redblackLimit', 'investigationLimit'];
-  const settings = [['key', 'value'], ['lastGameLimitResetDate', today], ['lastInvestigationResetDate', '2000-01-01']];
+  const settings = [['key', 'value'], ['lastGameLimitResetDate', today], ['lastInvestigationResetDate', today]];
   const log = [['key', 'playerId', 'bandName', 'place', 'keyword', 'reply',
     'color', 'delta', 'remainingChance', 'createdAt']];
   const names = ['플레이어', '설정', '조사 기록', 'BAND 게임'];
-  let resets = 0;
   const sheets = { spreadsheets: {
     async get() {
       return { data: { sheets: names.map((title, sheetId) => ({ properties: { title, sheetId } })) } };
@@ -165,8 +164,8 @@ test('the midnight cron, worker and concurrent settlements share one daily Sheet
     values: {
       async get({ range }) {
         const values = {
-          "'플레이어'!A:N": [header, player], "'플레이어'!A1:N1": [header],
-          "'플레이어'!A:A": [['id'], [1]], "'플레이어'!N2": [[player[13]]],
+          "'플레이어'!A:N": [header, player], "'플레이어'!N1:N2": [[header[13]], ['=MAP(...)']],
+          "'플레이어'!A:A": [['id'], [1]],
           "'설정'!A1:B1": [settings[0]], "'설정'!A:B": settings,
           "'조사 기록'!A1:J1": [log[0]], "'조사 기록'!A:J": log,
           "'BAND 게임'!A:H": [
@@ -177,24 +176,24 @@ test('the midnight cron, worker and concurrent settlements share one daily Sheet
         assert.ok(values, range);
         return { data: { values: structuredClone(values) } };
       },
-      async batchGet({ ranges }) {
+      async batchGet({ ranges, valueRenderOption }) {
+        if (ranges[0] === "'플레이어'!N2") {
+          assert.equal(valueRenderOption, 'UNFORMATTED_VALUE');
+          assert.deepEqual(ranges, ["'플레이어'!N2", "'설정'!A:B"]);
+          const remaining = 3 - log.slice(1).filter(row => row[7] !== 0).length;
+          return { data: { valueRanges: [{ values: [[remaining]] }, { values: settings }] } };
+        }
         assert.deepEqual(ranges, ["'플레이어'!A2:M2"]);
         return { data: { valueRanges: [{ values: [player.slice(0, 13)] }] } };
       },
-      async batchUpdate({ requestBody }) {
-        const [limit, marker] = requestBody.data;
-        assert.equal(limit.range, "'플레이어'!N2:N2");
-        assert.equal(marker.range, "'설정'!A3:B3");
-        player[13] = limit.values[0][0];
-        settings[2] = marker.values[0];
-        resets++;
-      }
+      async batchUpdate() { assert.fail('no daily reset writes'); }
     },
     async batchUpdate({ requestBody }) {
       const value = cell => Object.values(cell.userEnteredValue)[0];
       for (const { updateCells, appendCells } of requestBody.requests) {
         if (updateCells) {
           assert.equal(updateCells.start.sheetId, 0);
+          assert.equal(updateCells.start.columnIndex, 3);
           player[updateCells.start.columnIndex] = value(updateCells.rows[0].values[0]);
         } else {
           assert.equal(appendCells.sheetId, 2);
@@ -203,32 +202,25 @@ test('the midnight cron, worker and concurrent settlements share one daily Sheet
       }
     }
   } };
-  const makeApp = () => createHostedApi({ env: { ...env, CRON_SECRET: 'test-cron' },
-    lock: createPostgresLock(), sheets });
+  const makeApp = () => createHostedApi({ env, lock: createPostgresLock(), sheets });
   const app = makeApp();
   const other = makeApp();
   const worker = { authorization: 'Bearer test-worker-token' };
-  const cron = { authorization: 'Bearer test-cron' };
   const ping = await request(app, '/api/crl/internal/ping', { headers: worker });
-  assert.match(ping.data, /"investigationReset":true/);
-  assert.equal((await request(app, resetPath)).status, 403);
-  assert.equal((await request(app, resetPath, { headers: worker })).status, 403);
-  assert.equal((await request(app, resetPath, { method: 'POST', headers: cron })).status, 403);
-  assert.equal((await request(createHostedApi({ env }), resetPath, { headers: cron })).status, 403);
-  assert.equal(resets, 0);
+  assert.doesNotMatch(ping.data, /investigationReset/);
+  assert.equal((await request(app, resetPath, { headers: worker })).status, 404);
+  assert.equal((await request(app, resetPath, { method: 'POST', headers: worker })).status, 404);
   const settle = (server, n) => request(server, '/api/crl/internal/investigation', {
     method: 'POST', headers: worker, body: { key: String(n).repeat(64), author: '참가자',
       place: '숲', keyword: '나무', reply: '발견', color: 'red', delta: 1 }
   });
   const responses = await Promise.all([
-    request(app, resetPath, { headers: cron }), settle(other, 1), settle(app, 1),
-    request(other, resetPath, { method: 'POST', headers: worker }),
+    settle(other, 1), settle(app, 1),
     settle(other, 2), settle(app, 3), settle(other, 4)
   ]);
   for (const response of responses) assert.equal(response.status, 200, response.data);
-  assert.equal(resets, 1);
   assert.equal(player[3], 8);
-  assert.equal(player[13], 0);
+  assert.equal(player[13], 3, 'the API must leave the formula column alone');
   assert.equal(settings[2][1], today);
   assert.equal(log.length, 5);
   assert.deepEqual(log.slice(1).map(row => row[8]), [2, 1, 0, 0]);
