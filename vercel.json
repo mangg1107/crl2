@@ -2,6 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "express",
   "env": { "NODEJS_HELPERS": "0" },
+  "crons": [
+    { "path": "/api/crl/internal/investigation-reset", "schedule": "0 15 * * *" }
+  ],
   "redirects": [
     { "source": "/dashboard", "destination": "/dashboard.html", "permanent": false },
     { "source": "/game", "destination": "/game.html", "permanent": false },

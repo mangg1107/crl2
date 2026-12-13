@@ -118,6 +118,123 @@ test('worker token protects internal routes and reaches settlement', async () =>
   assert.deepEqual(calls, ['acquired', 'sheets', 'released']);
 });
 
+test('legacy player migration preserves investigation limits and row offsets across gaps', async () => {
+  const header = ['id', 'name', 'red', 'blue', 'green', 'yellow', 'white',
+    '', '', '', '', '', '', 'investigationLimit'];
+  const tables = [header, [1, 'A', 20], [], [2, 'B', 10]];
+  tables[1][13] = 0;
+  tables[3][13] = 1;
+  const sheets = { spreadsheets: {
+    async get() { return { data: { sheets: [{ properties: { title: '플레이어', sheetId: 0 } }] } }; },
+    values: {
+      async get({ range }) {
+        assert.equal(range, "'플레이어'!A:N");
+        return { data: { values: structuredClone(tables) } };
+      },
+      async update({ range, requestBody }) {
+        assert.equal(range, "'플레이어'!A1");
+        requestBody.values.forEach((row, i) => row.forEach((cell, j) => { tables[i][j] = cell; }));
+      },
+      async clear() { assert.fail('the investigation column must not be cleared'); }
+    }
+  } };
+  await createApiApp({ sheets, spreadsheetId: 'sheet' }).bandContext.ensurePlayerSheetHeader();
+  assert.equal(header[13], 'investigationLimit');
+  assert.equal(header[2], 'team');
+  assert.deepEqual(tables[2], []);
+  assert.deepEqual(tables.slice(1).filter(row => row.length).map(row => [row[0], row[3], row[13]]),
+    [[1, 20, 0], [2, 10, 1]]);
+});
+
+test('the midnight cron, worker and concurrent settlements share one daily Sheets allowance', async () => {
+  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
+  const resetPath = '/api/crl/internal/investigation-reset';
+  assert.deepEqual(require('../vercel.json').crons, [{ path: resetPath, schedule: '0 15 * * *' }]);
+  const player = [1, 'A', 'A', 5, 0, 0, 0, 0, 10, 10, 10, 10, 10, 0];
+  const header = ['id', 'name', 'team', 'red', 'blue', 'green', 'yellow', 'white',
+    'rouletteLimit', 'highlowLimit', 'baccaratLimit', 'blackjackLimit', 'redblackLimit', 'investigationLimit'];
+  const settings = [['key', 'value'], ['lastGameLimitResetDate', today], ['lastInvestigationResetDate', '2000-01-01']];
+  const log = [['key', 'playerId', 'bandName', 'place', 'keyword', 'reply',
+    'color', 'delta', 'remainingChance', 'createdAt']];
+  const names = ['플레이어', '설정', '조사 기록', 'BAND 게임'];
+  let resets = 0;
+  const sheets = { spreadsheets: {
+    async get() {
+      return { data: { sheets: names.map((title, sheetId) => ({ properties: { title, sheetId } })) } };
+    },
+    values: {
+      async get({ range }) {
+        const values = {
+          "'플레이어'!A:N": [header, player], "'플레이어'!A1:N1": [header],
+          "'플레이어'!A:A": [['id'], [1]], "'플레이어'!N2": [[player[13]]],
+          "'설정'!A1:B1": [settings[0]], "'설정'!A:B": settings,
+          "'조사 기록'!A1:J1": [log[0]], "'조사 기록'!A:J": log,
+          "'BAND 게임'!A:H": [
+            ['key', 'kind', 'playerId', 'bandName', 'color', 'state', 'reply', 'createdAt'],
+            ['link', 'bind', 1, '참가자']
+          ]
+        }[range];
+        assert.ok(values, range);
+        return { data: { values: structuredClone(values) } };
+      },
+      async batchGet({ ranges }) {
+        assert.deepEqual(ranges, ["'플레이어'!A2:M2"]);
+        return { data: { valueRanges: [{ values: [player.slice(0, 13)] }] } };
+      },
+      async batchUpdate({ requestBody }) {
+        const [limit, marker] = requestBody.data;
+        assert.equal(limit.range, "'플레이어'!N2:N2");
+        assert.equal(marker.range, "'설정'!A3:B3");
+        player[13] = limit.values[0][0];
+        settings[2] = marker.values[0];
+        resets++;
+      }
+    },
+    async batchUpdate({ requestBody }) {
+      const value = cell => Object.values(cell.userEnteredValue)[0];
+      for (const { updateCells, appendCells } of requestBody.requests) {
+        if (updateCells) {
+          assert.equal(updateCells.start.sheetId, 0);
+          player[updateCells.start.columnIndex] = value(updateCells.rows[0].values[0]);
+        } else {
+          assert.equal(appendCells.sheetId, 2);
+          log.push(appendCells.rows[0].values.map(value));
+        }
+      }
+    }
+  } };
+  const makeApp = () => createHostedApi({ env: { ...env, CRON_SECRET: 'test-cron' },
+    lock: createPostgresLock(), sheets });
+  const app = makeApp();
+  const other = makeApp();
+  const worker = { authorization: 'Bearer test-worker-token' };
+  const cron = { authorization: 'Bearer test-cron' };
+  const ping = await request(app, '/api/crl/internal/ping', { headers: worker });
+  assert.match(ping.data, /"investigationReset":true/);
+  assert.equal((await request(app, resetPath)).status, 403);
+  assert.equal((await request(app, resetPath, { headers: worker })).status, 403);
+  assert.equal((await request(app, resetPath, { method: 'POST', headers: cron })).status, 403);
+  assert.equal((await request(createHostedApi({ env }), resetPath, { headers: cron })).status, 403);
+  assert.equal(resets, 0);
+  const settle = (server, n) => request(server, '/api/crl/internal/investigation', {
+    method: 'POST', headers: worker, body: { key: String(n).repeat(64), author: '참가자',
+      place: '숲', keyword: '나무', reply: '발견', color: 'red', delta: 1 }
+  });
+  const responses = await Promise.all([
+    request(app, resetPath, { headers: cron }), settle(other, 1), settle(app, 1),
+    request(other, resetPath, { method: 'POST', headers: worker }),
+    settle(other, 2), settle(app, 3), settle(other, 4)
+  ]);
+  for (const response of responses) assert.equal(response.status, 200, response.data);
+  assert.equal(resets, 1);
+  assert.equal(player[3], 8);
+  assert.equal(player[13], 0);
+  assert.equal(settings[2][1], today);
+  assert.equal(log.length, 5);
+  assert.deepEqual(log.slice(1).map(row => row[8]), [2, 1, 0, 0]);
+  assert.deepEqual(log.slice(1).map(row => row[7]), [1, 1, 1, 0]);
+});
+
 test('an RLCM response waits for the hosted lock transaction to finish', async () => {
   const handlerDone = Promise.withResolvers();
   const releaseLock = Promise.withResolvers();

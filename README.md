@@ -17,6 +17,7 @@ Vercel이 웹 화면과 정산 API를 운영합니다. Windows가 꺼져 있을 
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | 시트 편집 권한이 있는 서비스 계정 JSON 전체. 또는 `GOOGLE_CLIENT_EMAIL`과 `GOOGLE_PRIVATE_KEY` 설정 |
 | `DATABASE_URL` | 필수 항목. PostgreSQL 풀링 연결 주소. 모든 Vercel 인스턴스가 같은 정산 잠금을 사용하도록 합니다. |
 | `CRL_WORKER_TOKEN` | Windows 봇과 Vercel이 공유하는 토큰 |
+| `CRON_SECRET` | 조사 횟수 자정 초기화용 Vercel Production 환경변수. 워커 토큰과 다른 임의의 긴 문자열을 설정하고 배포합니다. |
 
 웹 운영 화면과 API는 로그인 없이 공개됩니다. 공개 운영 화면을 사용하려면 Vercel Production Deployment Protection도 꺼야 합니다. 봇 토큰은 Windows 봇의 내부 API 요청에만 사용합니다.
 
@@ -25,6 +26,14 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
 Vercel Production 도메인에 접속해 참가자 목록을 확인하고 BAND 표시 이름을 연결합니다. 같은 스프레드시트를 쓰는 기존 운영 서버와 예약 작업은 전환할 때 중지해 주세요. 정산 잠금은 같은 데이터베이스에 연결된 CRL2의 요청에 적용됩니다. Preview 배포에서 테스트할 경우 별도 시트를 사용합니다.
+
+### 조사 횟수와 자정 초기화
+
+조사 워커는 `BAND 게임` 탭에서 연결한 참가자를 사용합니다. 서버는 매 정산 시 Google Sheets `플레이어` 탭의 N열(`investigationLimit`)을 읽습니다. 새 참가자의 빈 칸은 3회로 처리합니다. 0이면 칩을 지급하거나 회수하지 않습니다. 칩이 실제로 바뀔 때만 1회 차감하고 칩 잔액과 횟수, `조사 기록`의 댓글 식별자를 한 번에 저장합니다. 확률 실패와 일반 안내는 횟수에 영향을 주지 않습니다.
+
+`vercel.json`의 `0 15 * * *`는 한국 시간 매일 자정입니다. [Vercel Cron](https://vercel.com/docs/schedules/cron-jobs)이 `GET /api/crl/internal/investigation-reset`을 호출합니다. [예약 실행과 인증 안내](https://vercel.com/docs/schedules/cron-jobs/manage-cron-jobs)에 따라 Production에서 `CRON_SECRET`을 설정하세요. 이 값은 조사 EXE에 넣지 않습니다.
+
+예약 실행이 늦어질 수 있어 워커도 시작 시점과 한국 날짜가 바뀐 뒤 첫 감시 주기에 같은 경로로 인증된 POST 요청을 보냅니다. 정산 전에도 날짜를 확인합니다. 세 경로가 같은 잠금과 `설정` 탭의 `lastInvestigationResetDate`를 공유합니다. 플레이어별 N열을 3으로 쓰는 요청에 날짜도 함께 기록해 같은 날 다시 실행해도 이미 쓴 횟수를 돌려주지 않습니다. 다른 게임의 횟수는 I~M열에서 별도로 관리합니다.
 
 ### Windows 봇 설정
 
