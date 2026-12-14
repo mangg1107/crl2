@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRL2 · BAND 운영</title>
+  <link rel="icon" type="image/svg+xml" href="/chip.svg">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/crl.css">
   <script src="/ui.js"></script>
@@ -28,52 +29,37 @@
       <h1>BAND 운영</h1>
       <div class="page-actions worker" role="group" aria-label="봇 제어">
         <span class="status" id="status" role="status">연결 확인 중</span>
-        <button type="button" id="toggle" disabled>봇 시작</button>
+        <button type="button" id="toggle" class="secondary" disabled>봇 시작</button>
       </div>
     </header>
     <p class="notice" id="server-note" role="status" hidden></p>
     <div class="columns">
-      <div class="stack">
-        <section class="panel" aria-labelledby="players-title">
-          <div class="panel-title"><h2 id="players-title">참가자 연결</h2></div>
-          <form id="bind">
-            <label>BAND 표시 이름<input id="band-name" placeholder="표시 이름 입력" maxlength="80" autocomplete="off" aria-describedby="name-hint" required></label>
-            <label>RLCM 참가자<select id="player" required disabled><option value="">참가자 불러오는 중</option></select></label>
-            <button id="bind-button" disabled>연결하기</button>
-          </form>
-          <p class="hint" id="name-hint">밴드 안에서 고유한 표시 이름을 사용해 주세요.</p>
-          <p class="message" id="binding-note" role="status"></p>
-        </section>
-        <section class="panel directory" aria-labelledby="directory-title">
-          <div class="panel-title">
-            <h2 id="directory-title">연결된 참가자 <span id="player-count" class="badge" hidden></span></h2>
-            <label class="search"><input type="search" id="binding-search" placeholder="이름 또는 ID 검색" aria-label="연결된 참가자 검색"></label>
-          </div>
-          <div class="table-wrap">
-            <table aria-labelledby="directory-title">
-              <thead><tr><th scope="col">BAND 표시 이름</th><th scope="col">RLCM 참가자</th><th scope="col">게임 상태</th><th scope="col">관리</th></tr></thead>
-              <tbody id="bindings"><tr><td colspan="4">참가자 연결을 불러오는 중입니다.</td></tr></tbody>
-            </table>
-          </div>
-        </section>
-        <section class="panel console" aria-labelledby="log-title">
-          <div class="panel-title"><h2 id="log-title">봇 실행 기록</h2></div>
-          <pre id="log" tabindex="0">아직 실행 기록이 없습니다.</pre>
-        </section>
-      </div>
+      <section class="panel" aria-labelledby="players-title">
+        <div class="panel-title"><h2 id="players-title">참가자 연결</h2></div>
+        <form id="bind">
+          <label>BAND 표시 이름<input id="band-name" placeholder="표시 이름 입력" maxlength="80" autocomplete="off" aria-describedby="name-hint" required></label>
+          <label>RLCM 참가자<select id="player" required disabled><option value="">참가자 불러오는 중</option></select></label>
+          <button id="bind-button" disabled>연결하기</button>
+        </form>
+        <p class="hint" id="name-hint">밴드에서 다른 사람과 겹치지 않는 이름을 사용해 주세요.</p>
+        <p class="message" id="binding-note" role="status"></p>
+        <p class="message" id="load-note" role="status" data-error></p>
+        <button class="secondary compact" id="retry" type="button" hidden>다시 불러오기</button>
+      </section>
       <aside class="panel guide" aria-labelledby="guide-title">
         <div class="guide-head">
           <h2 id="guide-title">대댓글 명령어</h2>
-          <p>예시를 눌러 복사하세요.</p>
+          <p>명령어를 누르면 복사됩니다.</p>
+          <button type="button" id="guide-toggle" aria-labelledby="guide-title" aria-expanded="false" aria-controls="commands" data-icon="chevron"></button>
         </div>
-        <dl>
+        <dl id="commands">
           <div>
             <dt>참가자 확인</dt>
             <dd><button type="button" title="명령어 복사" aria-label="확인 복사"><code>확인</code></button></dd>
           </div>
           <div>
             <dt>룰렛</dt>
-            <dd><button type="button" title="명령어 복사" aria-label="블루 10 / 루즈 복사"><code>블루 10 / 루즈</code></button><p>번호 또는 레드·루즈, 블랙·느와르, 이븐·짝, 오드·홀 중 선택</p></dd>
+            <dd><button type="button" title="명령어 복사" aria-label="블루 10 / 루즈 복사"><code>블루 10 / 루즈</code></button><p>번호, 레드(루즈), 블랙(느와르), 이븐(짝), 오드(홀) 등</p></dd>
           </div>
           <div>
             <dt>바카라</dt>
@@ -98,6 +84,24 @@
         </dl>
         <p class="hint">ALEA가 쓴 원댓글의 첫 줄로 게임을 구분합니다. 칩 색은 수량 앞에 쓰고 쉼표, 공백 또는 /로 구분하세요.</p>
       </aside>
+      <div class="stack">
+        <section class="panel directory" aria-labelledby="directory-title">
+          <div class="panel-title">
+            <h2 id="directory-title">연결된 참가자 <span id="player-count" class="badge" hidden></span></h2>
+            <label class="search" data-icon="search"><input type="search" id="binding-search" placeholder="이름 또는 ID 검색" aria-label="연결된 참가자 검색"></label>
+          </div>
+          <div class="table-wrap">
+            <table aria-labelledby="directory-title">
+              <thead><tr><th scope="col">BAND 표시 이름</th><th scope="col">RLCM 참가자</th><th scope="col">게임 상태</th><th scope="col">관리</th></tr></thead>
+              <tbody id="bindings"><tr><td colspan="4">참가자 연결을 불러오는 중입니다.</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel console" aria-labelledby="log-title">
+          <div class="panel-title"><h2 id="log-title">봇 실행 기록</h2></div>
+          <pre id="log" tabindex="0">아직 실행 기록이 없습니다.</pre>
+        </section>
+      </div>
     </div>
   </main>
 </body>

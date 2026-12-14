@@ -32,9 +32,8 @@ function showStatus(info) {
     $('status').dataset.state = 'hosted';
     $('status').textContent = 'Vercel 운영 모드';
     $('toggle').hidden = true;
-    $('server-note').textContent = 'BAND 봇은 Windows에서 npm run worker로 실행하세요.';
-    $('server-note').hidden = false;
-    $('log').textContent = 'BAND 봇 실행 기록은 Windows 콘솔에 표시됩니다.';
+    $('server-note').hidden = true;
+    $('log').textContent = 'Windows에서 npm run worker로 BAND 봇을 실행하세요.\n실행 기록은 Windows 콘솔에서 확인할 수 있습니다.';
     return;
   }
   workerState = info.state;
@@ -44,8 +43,13 @@ function showStatus(info) {
   if ($('status').textContent !== label) $('status').textContent = label;
   $('toggle').textContent = stoppable ? '봇 정지' : '봇 시작';
   $('toggle').disabled = busy || workerState === 'stopping' || (!stoppable && (!info.configured || !info.pythonReady));
-  $('server-note').hidden = info.configured && info.pythonReady;
-  $('server-note').textContent = '봇을 시작하려면 .env의 BAND_PAGE_URL과 사이트용 Python 가상환경을 설정해 주세요.';
+  const missing = [
+    !info.configured && '.env의 BAND_PAGE_URL',
+    !info.pythonReady && '사이트용 Python 가상환경'
+  ].filter(Boolean);
+  $('server-note').hidden = !missing.length;
+  const notice = missing.length ? `봇을 시작하려면 ${missing.join(' 및 ')} 설정을 확인하세요.` : '';
+  if ($('server-note').textContent !== notice) $('server-note').textContent = notice;
   const log = info.messages.join('\n') || '아직 실행 기록이 없습니다.';
   if ($('log').textContent !== log) {
     $('log').textContent = log;
@@ -72,11 +76,15 @@ function tableRow(values) {
 function showBindings() {
   if (!connections) return;
   const query = $('binding-search').value.trim().toLowerCase();
-  const rows = connections.filter(({ bandName, playerId }) =>
+  const matches = connections.filter(({ bandName, playerId }) =>
     [bandName, names.get(playerId), '#' + playerId].some(value => String(value ?? '').toLowerCase().includes(query))
-  ).map(binding => {
+  );
+  const rows = matches.map(binding => {
     const activeGame = binding.activeGame === 'baccarat' ? '바카라' : '블랙잭';
-    const row = tableRow([binding.bandName, names.get(binding.playerId) || `#${binding.playerId}`, '']);
+    const row = tableRow([binding.bandName, names.get(binding.playerId) || '', '']);
+    const id = document.createElement('small');
+    id.textContent = '#' + binding.playerId;
+    row.cells[1].append(id);
     const status = document.createElement('span');
     status.className = 'status';
     if (binding.playing) status.dataset.state = 'running';
@@ -88,39 +96,50 @@ function showBindings() {
     button.textContent = '해제';
     button.setAttribute('aria-label', `${binding.bandName} 연결 해제`);
     button.disabled = binding.playing;
+    if (binding.playing) button.title = '게임이 끝나면 연결을 해제할 수 있습니다.';
     button.addEventListener('click', () => changeBinding('DELETE', { bandName: binding.bandName }));
     row.insertCell().append(button);
     return row;
   });
   if (!rows.length) {
-    const empty = tableRow([query ? '검색 결과가 없습니다.' : '연결된 참가자가 없습니다.']);
+    const empty = tableRow([query ? '검색 결과가 없습니다.' : '아직 연결된 참가자가 없습니다.']);
     empty.cells[0].colSpan = 4;
     rows.push(empty);
   }
   $('bindings').replaceChildren(...rows);
-  const playing = connections.filter(binding => binding.playing).length;
-  $('player-count').textContent = `${connections.length}명 · 진행 중 ${playing}명`;
+  const playing = matches.filter(binding => binding.playing).length;
+  const count = query ? `${matches.length} / ${connections.length}` : matches.length;
+  $('player-count').textContent = `${count}명 · 진행 중 ${playing}명`;
   $('player-count').hidden = false;
 }
 
 async function refreshBindings() {
   if (updatingBindings) return;
   try {
-    connections = await api('crl/bindings');
-    showBindings();
+    const next = await api('crl/bindings');
+    if (JSON.stringify(next) !== JSON.stringify(connections)) {
+      connections = next;
+      showBindings();
+    }
+    if (hasPlayers && !$('retry').hidden) {
+      $('retry').hidden = true;
+      $('load-note').textContent = '';
+    }
   } catch (error) {
     if ($('player-count').hidden) {
       const row = tableRow(['참가자 연결을 불러오지 못했습니다.']);
       row.cells[0].colSpan = 4;
       $('bindings').replaceChildren(row);
     }
-    note('binding-note', error.message, true);
+    $('load-note').textContent = error.message || '참가자 연결을 불러오지 못했습니다.';
+    $('retry').hidden = false;
   }
 }
 
 async function loadPlayers() {
   try {
     const players = await api('players');
+    names.clear();
     $('player').replaceChildren(new Option('참가자 선택', ''));
     for (const player of players) {
       names.set(Number(player.id), player.name);
@@ -128,9 +147,14 @@ async function loadPlayers() {
     }
     hasPlayers = players.length > 0;
     if (!hasPlayers) $('player').options[0].textContent = '등록된 참가자 없음';
+    $('load-note').textContent = '';
+    $('retry').hidden = hasPlayers;
+    showBindings();
   } catch (error) {
     $('player').replaceChildren(new Option('Google Sheets 설정 확인', ''));
-    note('binding-note', error.message, true);
+    hasPlayers = false;
+    $('retry').hidden = false;
+    $('load-note').textContent = error.message || '참가자를 불러오지 못했습니다.';
   }
   $('player').disabled = !hasPlayers;
   $('bind-button').disabled = !hasPlayers;
@@ -144,7 +168,8 @@ async function changeBinding(method, data) {
   try {
     await api('crl/bindings', method, data);
     if (method === 'POST') $('bind').reset();
-    note('binding-note', method === 'POST' ? '참가자를 연결했습니다.' : '연결을 해제했습니다.');
+    note('binding-note', '');
+    ui.notify(method === 'POST' ? '참가자를 연결했습니다.' : '연결을 해제했습니다.');
   } catch (error) {
     note('binding-note', error.message, true);
   } finally {
@@ -155,8 +180,22 @@ async function changeBinding(method, data) {
 }
 
 $('binding-search').addEventListener('input', showBindings);
-document.querySelectorAll('.guide button').forEach(button => {
-  button.onclick = () => ui.copy(button.querySelector('code').textContent);
+$('retry').addEventListener('click', async () => {
+  $('retry').disabled = true;
+  try {
+    if (hasPlayers) await refreshBindings();
+    else await loadPlayers();
+  } finally {
+    $('retry').disabled = false;
+  }
+});
+$('guide-toggle').addEventListener('click', event => {
+  const toggle = event.currentTarget;
+  toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+});
+document.querySelectorAll('.guide dd button').forEach(button => {
+  button.append(ui.icon('copy'), ui.icon('check'));
+  button.onclick = () => ui.copy(button.querySelector('code').textContent, button);
 });
 
 $('bind').addEventListener('submit', event => {

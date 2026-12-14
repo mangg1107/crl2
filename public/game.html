@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CRL2 · 웹 게임</title>
+  <link rel="icon" type="image/svg+xml" href="/chip.svg">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/styles.css">
   <script src="/ui.js"></script>
@@ -35,7 +36,9 @@
           <span id="gameResultsSettingStatus" class="status" role="status">확인 중</span>
         </div>
         <p class="hint" id="gameResultsSettingDescription">현재 설정을 확인하고 있습니다.</p>
-        <button id="gameResultsSettingButton" type="button" class="secondary compact" onclick="toggleGameResultsSetting()" disabled>설정 불러오는 중</button>
+        <button id="gameResultsSettingButton" type="button" role="switch" aria-checked="false"
+          aria-labelledby="gameResultsSettingTitle" aria-describedby="gameResultsSettingDescription"
+          onclick="toggleGameResultsSetting()" disabled></button>
       </section>
 
       <fieldset id="gameSection" class="panel game-console" aria-labelledby="setup-title" disabled>
@@ -96,7 +99,14 @@
             </div>
 
             <div class="form-row" id="rouletteDetailTextWrap">
-              <label for="rouletteDetail" id="rouletteDetailLabel">번호 선택</label>
+              <div class="number-heading">
+                <label for="rouletteDetail" id="rouletteDetailLabel">번호 선택</label>
+                <div class="number-key">
+                  <span data-color="그린">그린</span>
+                  <span data-color="레드">레드</span>
+                  <span data-color="블랙">블랙</span>
+                </div>
+              </div>
               <input id="rouletteDetail" type="text" placeholder="예: 1, 5, 8, 10" aria-describedby="rouletteDetailHint" />
               <div class="number-board" id="number-board" role="group" aria-label="룰렛 번호 선택"></div>
             </div>
@@ -297,13 +307,14 @@
         : enabled
         ? '웹과 BAND 게임의 잔고, 횟수, 정산 로그를 시트에 저장합니다.'
         : '연습 모드입니다. 웹과 BAND 게임의 결과가 시트에 저장되지 않습니다.';
-      gameResultsSettingButton.textContent = gameResultsSettingFailed
+      gameResultsSettingButton.title = gameResultsSettingFailed
         ? '새로고침 필요'
         : !loaded
         ? '설정 불러오는 중'
         : enabled ? '시트 저장 끄기' : '시트 저장 켜기';
       gameResultsSettingButton.disabled = gameResultsSettingFailed || !loaded || gameResultsSettingBusy;
-      gameResultsSettingButton.setAttribute('aria-pressed', String(enabled));
+      gameResultsSettingButton.setAttribute('aria-checked', String(enabled));
+      gameResultsSettingButton.setAttribute('aria-busy', String(gameResultsSettingBusy));
     }
 
     async function loadGameResultsSetting() {
@@ -1046,10 +1057,14 @@
       }
     }
 
+    const redNumbers = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
     for (let number = 0; number <= 36; number++) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = number;
+      const color = number === 0 ? '그린' : redNumbers.has(number) ? '레드' : '블랙';
+      button.dataset.color = color;
+      button.setAttribute('aria-label', `${number} · ${color}`);
       button.onclick = () => {
         const selected = selectedNumbers();
         const index = selected.indexOf(String(number));
