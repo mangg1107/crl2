@@ -55,8 +55,8 @@
       <div id="limitView" hidden>
         <div class="table-wrap" tabindex="0" role="region" aria-label="남은 게임 횟수">
           <table aria-label="남은 게임 횟수">
-            <thead><tr><th>ID</th><th>참가자</th><th>팀</th><th>룰렛</th><th>하이로우</th><th>바카라</th><th>블랙잭</th><th>레드블랙</th></tr></thead>
-            <tbody id="limitTb"><tr><td colspan="8">불러오는 중입니다.</td></tr></tbody>
+            <thead><tr><th>ID</th><th>참가자</th><th>팀</th><th>룰렛</th><th>바카라</th><th>블랙잭</th></tr></thead>
+            <tbody id="limitTb"><tr><td colspan="6">불러오는 중입니다.</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -85,10 +85,8 @@
             <option value="groupblackjack">단체 블랙잭</option>
             <option value="pvpblackjack">PVP Blackjack</option>
             <option value="roulette">Roulette</option>
-            <option value="highlow">High Low</option>
             <option value="baccarat">Baccarat</option>
             <option value="pvpbaccarat">PVP Baccarat</option>
-            <option value="redblack">Red Black</option>
             <option value="russianroulette">Russian Roulette</option>
             <option value="formulahighlow">Combination Betting</option>
             <option value="balance">잔고</option>
@@ -153,7 +151,7 @@
         button.onclick = () => logBalance(p.id, button);
         row.cells[0].append(button);
 
-        const limits = ['roulette', 'highlow', 'baccarat', 'blackjack', 'redblack']
+        const limits = ['roulette', 'baccarat', 'blackjack']
           .map(type => p.gameLimits?.[type] ?? '무제한');
         addRow(limitTb, [p.id, p.name, p.team || '-', ...limits]);
       });

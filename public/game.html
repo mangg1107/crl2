@@ -50,11 +50,9 @@
             <label for="gameType">게임 종류</label>
             <select id="gameType" onchange="updateGameFields()">
               <option value="roulette">Roulette</option>
-              <option value="highlow">High Low</option>
               <option value="baccarat">Baccarat</option>
               <option value="blackjack">Blackjack</option>
               <option value="groupblackjack">Group Blackjack (2–6)</option>
-              <option value="redblack">Red Black</option>
               <option value="russianroulette">PVP Russian Roulette</option>
               <option value="pvpbaccarat">PVP Baccarat</option>
               <option value="pvpblackjack">PVP Blackjack</option>
@@ -110,20 +108,7 @@
 
             <div class="hint" id="rouletteDetailHint"></div>
 
-            <button type="button" onclick="playGame()">룰렛 돌리기</button>
-          </div>
-
-          <div id="highLowFields" style="display:none;">
-            <div class="form-row">
-              <label for="highLowChoice">하이 로우 선택</label>
-              <select id="highLowChoice">
-                <option value="HIGH">HIGH (8, 9, 10, J, Q, K)</option>
-                <option value="LOW">LOW (A, 2, 3, 4, 5, 6)</option>
-              </select>
-            </div>
-
-            <div class="hint">배율은 게임배율 시트 기준 / 7은 베팅금 반환</div>
-            <button type="button" onclick="playGame()">카드 뽑기</button>
+            <button type="button" onclick="playRoulette()">룰렛 돌리기</button>
           </div>
 
           <div id="baccaratFields" style="display:none;">
@@ -141,19 +126,6 @@
             <button id="baccaratHitButton" type="button" onclick="baccaratAction('hit')" disabled>히트</button>
             <button id="baccaratStandButton" type="button" onclick="baccaratAction('stand')" disabled>스탠드</button>
             <pre id="baccaratState">진행 중인 바카라가 없습니다.</pre>
-          </div>
-
-          <div id="redBlackFields" style="display:none;">
-            <div class="form-row">
-              <label for="redBlackChoice">색상 선택</label>
-              <select id="redBlackChoice">
-                <option value="RED">RED</option>
-                <option value="BLACK">BLACK</option>
-              </select>
-            </div>
-
-            <div class="hint">배율은 게임배율 시트 기준</div>
-            <button type="button" onclick="playGame()">카드 뽑기</button>
           </div>
 
           <div id="pvpFields" style="display:none;">
@@ -277,10 +249,8 @@
     };
     const GAME_LIMIT_LABELS = {
       roulette: 'Roulette',
-      highlow: 'High Low',
       baccarat: 'Baccarat',
-      blackjack: 'Blackjack',
-      redblack: 'Red Black'
+      blackjack: 'Blackjack'
     };
 
     const logList = document.getElementById('logList');
@@ -1252,9 +1222,7 @@ ${playerLabel}: ${player.name || '-'}
       const gameType = document.getElementById('gameType').value;
       const isBlackjack = gameType === 'blackjack';
       const isRoulette = gameType === 'roulette';
-      const isHighLow = gameType === 'highlow';
       const isBaccarat = gameType === 'baccarat';
-      const isRedBlack = gameType === 'redblack';
       const isGroupBlackjack = gameType === 'groupblackjack';
       const isPvpBaccarat = gameType === 'pvpbaccarat';
       const isPvpBlackjack = gameType === 'pvpblackjack';
@@ -1265,9 +1233,7 @@ ${playerLabel}: ${player.name || '-'}
       gameSection.classList.toggle('multiplayer', isGroupBlackjack || isRussianRoulette || isPvp || isFormulaHighLow);
 
       document.getElementById('rouletteFields').style.display = isRoulette ? 'block' : 'none';
-      document.getElementById('highLowFields').style.display = isHighLow ? 'block' : 'none';
       document.getElementById('baccaratFields').style.display = isBaccarat ? 'block' : 'none';
-      document.getElementById('redBlackFields').style.display = isRedBlack ? 'block' : 'none';
       document.getElementById('groupBlackjackFields').style.display = isGroupBlackjack ? 'block' : 'none';
       document.getElementById('pvpFields').style.display = isPvp ? 'block' : 'none';
       document.getElementById('russianRouletteFields').style.display = isRussianRoulette ? 'block' : 'none';
@@ -1319,53 +1285,22 @@ ${playerLabel}: ${player.name || '-'}
       }
     }
 
-    async function playGame() {
+    async function playRoulette() {
       const payload = getBasePayload();
 
       if (!validatePlayerBet(payload.playerId, payload.color, payload.amount)) {
         return;
       }
 
-      const gameType = document.getElementById('gameType').value;
-      const isRoulette = gameType === 'roulette';
-      const isHighLow = gameType === 'highlow';
-      const isBaccarat = gameType === 'baccarat';
-      const isRedBlack = gameType === 'redblack';
-      const extra1 = isRoulette
-        ? document.getElementById('rouletteBetType').value
-        : isHighLow
-          ? document.getElementById('highLowChoice').value
-          : isBaccarat
-            ? document.getElementById('baccaratSide').value
-            : isRedBlack
-              ? document.getElementById('redBlackChoice').value
-        : '';
-      const extra2 = isRoulette
-        ? getRouletteDetail()
-        : isHighLow
-          ? ''
-          : isBaccarat
-            ? ''
-            : isRedBlack
-              ? ''
-        : '';
-
       const res = await fetch('/api/game', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...payload,
-          gameType,
+          gameType: 'roulette',
           extra: {
-            pick: extra1,
-            detail: extra2,
-            result: extra2,
-            choice: extra1,
-            card: extra2,
-            side: extra1,
-            playerSum: extra1,
-            dealerSum: extra2,
-            action: extra1
+            pick: document.getElementById('rouletteBetType').value,
+            detail: getRouletteDetail()
           }
         })
       });
@@ -1380,15 +1315,7 @@ ${playerLabel}: ${player.name || '-'}
       renderLogs(data.logs);
       mergeGamePlayers(data);
       const resultChipText = data.resultChipText ? `\n${data.resultChipText}` : '';
-      alert((gameType === 'roulette'
-        ? `룰렛 결과: ${data.result} / ${data.win ? '승리' : '패배'}${resultChipText}`
-        : gameType === 'highlow'
-          ? `하이 로우 카드: ${data.result} / ${data.win ? '승리' : '패배 또는 무승부'}${resultChipText}`
-        : gameType === 'baccarat'
-          ? `바카라 결과: ${data.result} / ${data.win ? '승리' : '패배 또는 무승부'}${resultChipText}`
-        : gameType === 'redblack'
-          ? `레드 블랙 결과: ${data.result} / ${data.win ? '승리' : '패배'}${resultChipText}`
-        : `${data.win ? 'Win processed.' : 'Loss processed.'}${resultChipText}`));
+      alert(`룰렛 결과: ${data.result} / ${data.win ? '승리' : '패배'}${resultChipText}`);
     }
 
     function getRouletteDetail() {
