@@ -696,8 +696,20 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   const mixedSettlement = await post('/api/group-blackjack/settle', mixed);
   assert.deepEqual(mixedSettlement.state.participants.map(p => [p.id, p.color, p.bet]),
     [[4, 'blue', 5], [3, 'red', 2]]);
-  assert.match(mixedSettlement.log, /D: Blue 5개 베팅/);
-  assert.match(mixedSettlement.log, /C: Red 2개 베팅/);
+  assert.match(mixedSettlement.log, /D: Blue 5개 베팅 \/ 승리 \/ Blue \+6$/m);
+  assert.match(mixedSettlement.log, /C: Red 2개 베팅 \/ 패배 \/ Red -2$/m);
+  assert.doesNotMatch(mixedSettlement.logs[0].publicText, /현재 잔고/);
+  assert.match(mixedSettlement.state.participants[0].resultChipText, /현재 잔고 Blue 13/);
+
+  const previousText = '1. D: Blue 5개 베팅 / 승리 / Blue +6 / 현재 잔고 Blue 13';
+  tables['로그'].push([99991, 'groupblackjack', previousText, previousText]);
+  tables['로그'].push([99992, 'blackjack', previousText, previousText]);
+  const history = await request(app, '/api/logs');
+  const logs = JSON.parse(history.data.split('\r\n\r\n')[1]);
+  const oldGroup = logs.find(log => log.id === 99991);
+  assert.match(oldGroup.text, /Blue \+6$/);
+  assert.equal(oldGroup.publicText, oldGroup.text);
+  assert.equal(logs.find(log => log.id === 99992).text, previousText);
   assert.deepEqual(tables['플레이어'][4].slice(3, 5), [beforeMixed['플레이어'][4][3], 13]);
   assert.deepEqual(tables['플레이어'][3].slice(3, 5), [beforeMixed['플레이어'][3][3] - 2, 0]);
 });
