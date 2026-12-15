@@ -237,8 +237,8 @@
     </div>
   </main>
   <script src="/logs.js"></script>
+  <script src="/players.js"></script>
   <script>
-    let players = [];
     let activeBlackjackPlayerId = null;
     let activeBaccaratPlayerId = null;
     let activeRussianRouletteSessionId = null;
@@ -250,13 +250,6 @@
     let gameResultsEnabled = null;
     let gameResultsSettingBusy = false;
     let gameResultsSettingFailed = false;
-    const CHIP_LABELS = {
-      red: 'Red',
-      blue: 'Blue',
-      green: 'Green',
-      yellow: 'Yellow',
-      white: 'White'
-    };
     const GAME_LIMIT_LABELS = {
       roulette: 'Roulette',
       baccarat: 'Baccarat',
@@ -384,7 +377,10 @@
       if (!data.length) throw new Error('등록된 참가자가 없습니다. 참가자 시트를 확인하세요.');
       players = data;
       gameSection.disabled = false;
+      refreshGamePlayers();
+    }
 
+    function refreshGamePlayers() {
       renderPlayerOptions();
       updateRussianRoulettePlayers();
       updatePvpPlayers();
@@ -399,22 +395,8 @@
         return;
       }
 
-      nextPlayers.forEach((nextPlayer) => {
-        const existingPlayer = getPlayerById(nextPlayer.id);
-
-        if (existingPlayer) {
-          Object.assign(existingPlayer, nextPlayer);
-        } else {
-          players.push(nextPlayer);
-        }
-      });
-
-      renderPlayerOptions();
-      updateRussianRoulettePlayers();
-      updatePvpPlayers();
-      updateGroupBlackjackPlayers();
-      updateFormulaHighLowPlayers();
-      updateBalanceHint();
+      mergePlayerData(nextPlayers);
+      refreshGamePlayers();
     }
 
     function isRecordedGameResponse(data) {
@@ -428,14 +410,7 @@
     }
 
     function renderPlayerOptions() {
-      const select = document.getElementById('playerId');
-      const selectedValue = select.value;
-
-      select.replaceChildren(...players.map(p => new Option(formatPlayerOption(p), p.id)));
-
-      if (players.some((p) => String(p.id) === selectedValue)) {
-        select.value = selectedValue;
-      }
+      setPlayerOptions('playerId', formatPlayerOption);
     }
 
     function formatPlayerOption(player, gameTypeOverride = '', colorOverride = '') {
@@ -445,18 +420,6 @@
         ? ` · 잔여 ${formatGameLimit(getPlayerGameLimit(player, gameType))}`
         : '';
       return `${player.name} (#${player.id}) · ${CHIP_LABELS[color]} ${getChipBalance(player, color)}${playsText}`;
-    }
-
-    function getChipAmount(value) {
-      return Math.floor(Number(value));
-    }
-
-    function getPlayerById(playerId) {
-      return players.find((p) => p.id === Number(playerId));
-    }
-
-    function getChipBalance(player, color) {
-      return Math.floor(Number(player?.[color] || 0));
     }
 
     function getLimitGameType(gameType) {
@@ -1288,16 +1251,6 @@ ${playerLabel}: ${player.name || '-'}
         color: document.getElementById('color').value,
         amount: Number(document.getElementById('amount').value)
       };
-    }
-
-    async function readResponse(res) {
-      const text = await res.text();
-
-      try {
-        return text ? JSON.parse(text) : {};
-      } catch (err) {
-        return { error: text || res.statusText || 'Unexpected server response.' };
-      }
     }
 
     async function playRoulette() {

@@ -181,16 +181,9 @@
       </aside>
     </fieldset>
   </main>
+  <script src="/players.js"></script>
   <script>
-    let players = [];
     let rates = {};
-    const CHIP_LABELS = {
-      red: 'Red',
-      blue: 'Blue',
-      green: 'Green',
-      yellow: 'Yellow',
-      white: 'White'
-    };
 
     function showError(text) {
       const error = document.getElementById('exchange-error');
@@ -210,16 +203,6 @@
       } finally {
         button.textContent = label;
         form.disabled = false;
-      }
-    }
-
-    async function readResponse(res) {
-      const text = await res.text();
-
-      try {
-        return text ? JSON.parse(text) : {};
-      } catch (err) {
-        return { error: text || '응답을 읽을 수 없습니다.' };
       }
     }
 
@@ -248,26 +231,18 @@
       }
 
       document.getElementById('rate-settings').disabled = false;
-      rates = data;
-      document.getElementById('rateRed').value = rates.red;
-      document.getElementById('rateBlue').value = rates.blue;
-      document.getElementById('rateGreen').value = rates.green;
-      document.getElementById('rateYellow').value = rates.yellow;
-      document.getElementById('rateWhite').value = rates.white;
+      applyRates(data);
+    }
+
+    const rateInputs = Object.entries(CHIP_LABELS).map(([color, label]) =>
+      [color, document.getElementById('rate' + label)]
+    );
+
+    function applyRates(values) {
+      rates = values;
+      for (const [color, input] of rateInputs) input.value = rates[color];
       renderPlayerOptions();
       updateHints();
-    }
-
-    function getPlayerById(playerId) {
-      return players.find((player) => player.id === Number(playerId));
-    }
-
-    function getChipAmount(value) {
-      return Math.floor(Number(value));
-    }
-
-    function getChipBalance(player, color) {
-      return Math.floor(Number(player?.[color] || 0));
     }
 
     function getTotalValue(player) {
@@ -298,35 +273,16 @@
       return `${player.name} (#${player.id}) · ${CHIP_LABELS[color]} ${getChipBalance(player, color)}개`;
     }
 
-    function setSelectOptions(selectId, color) {
-      const select = document.getElementById(selectId);
-      const selectedValue = select.value;
-
-      select.replaceChildren(...players.map(player => new Option(formatPlayerOption(player, color), player.id)));
-
-      if (players.some((player) => String(player.id) === selectedValue)) {
-        select.value = selectedValue;
-      }
-    }
-
-    function setBalanceSelectOptions(selectId) {
-      const select = document.getElementById(selectId);
-      const selectedValue = select.value;
-
-      select.replaceChildren(...players.map(player => new Option(`${player.name} (#${player.id}) · 총 가치 ${getTotalValue(player)}`, player.id)));
-
-      if (players.some((player) => String(player.id) === selectedValue)) {
-        select.value = selectedValue;
-      }
-    }
-
     function renderPlayerOptions() {
-      setSelectOptions('adjustPlayer', document.getElementById('adjustColor').value);
-      setSelectOptions('fromPlayer', document.getElementById('moveColor').value);
-      setSelectOptions('toPlayer', document.getElementById('moveColor').value);
-      setBalanceSelectOptions('swapPlayerA');
-      setBalanceSelectOptions('swapPlayerB');
-      setSelectOptions('convertPlayer', document.getElementById('fromColor').value);
+      const chipLabel = color => player => formatPlayerOption(player, color);
+      const moveLabel = chipLabel(document.getElementById('moveColor').value);
+      const totalLabel = player => `${player.name} (#${player.id}) · 총 가치 ${getTotalValue(player)}`;
+      setPlayerOptions('adjustPlayer', chipLabel(document.getElementById('adjustColor').value));
+      setPlayerOptions('fromPlayer', moveLabel);
+      setPlayerOptions('toPlayer', moveLabel);
+      setPlayerOptions('swapPlayerA', totalLabel);
+      setPlayerOptions('swapPlayerB', totalLabel);
+      setPlayerOptions('convertPlayer', chipLabel(document.getElementById('fromColor').value));
     }
 
     function mergePlayers(nextPlayers) {
@@ -334,16 +290,7 @@
         return;
       }
 
-      nextPlayers.forEach((nextPlayer) => {
-        const existingPlayer = getPlayerById(nextPlayer.id);
-
-        if (existingPlayer) {
-          Object.assign(existingPlayer, nextPlayer);
-        } else {
-          players.push(nextPlayer);
-        }
-      });
-
+      mergePlayerData(nextPlayers);
       renderPlayerOptions();
       updateHints();
     }
@@ -612,13 +559,9 @@
       const res = await fetch('/api/rates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          red: Number(document.getElementById('rateRed').value),
-          blue: Number(document.getElementById('rateBlue').value),
-          green: Number(document.getElementById('rateGreen').value),
-          yellow: Number(document.getElementById('rateYellow').value),
-          white: Number(document.getElementById('rateWhite').value)
-        })
+        body: JSON.stringify(Object.fromEntries(
+          rateInputs.map(([color, input]) => [color, Number(input.value)])
+        ))
       });
 
       const data = await readResponse(res);
@@ -629,16 +572,7 @@
       }
 
       ui.notify('비율 적용 완료');
-      if (data.rates) {
-        rates = data.rates;
-        document.getElementById('rateRed').value = rates.red;
-        document.getElementById('rateBlue').value = rates.blue;
-        document.getElementById('rateGreen').value = rates.green;
-        document.getElementById('rateYellow').value = rates.yellow;
-        document.getElementById('rateWhite').value = rates.white;
-        renderPlayerOptions();
-        updateHints();
-      }
+      if (data.rates) applyRates(data.rates);
     }
 
     function shuffleValues(values) {
@@ -653,14 +587,8 @@
     }
 
     async function randomizeRates() {
-      const [red, blue, green, yellow, white] = shuffleValues([1, 5, 10, 20, 50]);
-
-      document.getElementById('rateRed').value = red;
-      document.getElementById('rateBlue').value = blue;
-      document.getElementById('rateGreen').value = green;
-      document.getElementById('rateYellow').value = yellow;
-      document.getElementById('rateWhite').value = white;
-
+      const values = shuffleValues([1, 5, 10, 20, 50]);
+      rateInputs.forEach(([, input], index) => { input.value = values[index]; });
       await setRates();
     }
 

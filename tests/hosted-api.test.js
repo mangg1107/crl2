@@ -268,6 +268,7 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     '칩가치': [['color', 'value'], ['red', 1], ['blue', 2], ['green', 3], ['yellow', 4], ['white', 5]],
     '게임배율': [['key', 'payout', 'description'], ['blackjack', 1.2, '블랙잭']],
     '로그': [['id', 'type', 'text', 'publicText', 'createdAt', 'groupId']],
+    '블랙잭세션': [[], [2, 'red', 1], [], [1, 'red', 1, '["D-2"]', '["H-10","S-7"]', '["S-10","H-8"]']],
     'PVP세션': [['id', 'gameType', 'playerOneId', 'playerTwoId', 'color', 'bet', 'deck', 'shoe',
       'playerOneCards', 'playerTwoCards', 'playerOneAction', 'playerTwoAction', 'turn', 'done',
       'winnerKey', 'result', 'updatedAt']]
@@ -649,6 +650,31 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   assert.deepEqual(tables['플레이어'].slice(1, 3).map(row => row[11]), limitsBeforeRetry,
     'retrying a manual group settlement must not consume blackjack limits');
   assert.equal(atomicBatches.length, 8);
+
+  const hand = tables['블랙잭세션'];
+  const balance = tables['플레이어'][1][3];
+  const hit = await post('/api/blackjack/action', { playerId: '1', action: 'hit' });
+  assert.equal(hit.state.done, false);
+  assert.equal(JSON.parse(hand[3][4]).at(-1), 'D-2');
+  assert.equal(tables['플레이어'][1][3], balance);
+  const stand = await post('/api/blackjack/action', { playerId: 1, action: 'stand' });
+  assert.equal(stand.state.result, '승리');
+  assert.equal(tables['플레이어'][1][3], balance + 1);
+  assert.deepEqual(hand[1], [2, 'red', 1]);
+  assert.deepEqual(hand[3], Array(13).fill(''));
+  const replay = await request(app, '/api/blackjack/action', {
+    method: 'POST', body: { playerId: 1, action: 'stand' }
+  });
+  assert.equal(replay.status, 400);
+  assert.equal(tables['플레이어'][1][3], balance + 1);
+
+  tables['PVP세션'].push(['orphan', 'blackjack', 1, 999]);
+  const orphan = await request(app, '/api/pvp/action', {
+    method: 'POST', body: { sessionId: 'orphan', action: 'stand' }
+  });
+  assert.equal(orphan.status, 404);
+  assert.deepEqual(tables['PVP세션'].at(-1), []);
+  assert.equal(tables['플레이어'][1][3], balance + 1);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {
