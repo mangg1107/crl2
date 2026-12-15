@@ -237,7 +237,7 @@ fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
   font-weight: 800;
 }
 .participant-row { margin-top: 10px; }
-#groupBlackjackParticipantInputs .participant-row { display: grid; grid-template-columns: minmax(0, 1fr) 95px; column-gap: 8px; }
+#groupBlackjackParticipantInputs .participant-row { display: grid; grid-template-columns: minmax(0, 1fr) 95px; gap: 8px; }
 #groupBlackjackParticipantInputs label { grid-column: 1 / -1; }
 .pvp-actions, .pvp-result-copies { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .pvp-actions button, .pvp-result-copies button { flex: 1 1 125px; }

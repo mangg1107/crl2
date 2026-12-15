@@ -675,6 +675,31 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   assert.equal(orphan.status, 404);
   assert.deepEqual(tables['PVP세션'].at(-1), []);
   assert.equal(tables['플레이어'][1][3], balance + 1);
+
+  const sheetPlayers = tables['플레이어'];
+  sheetPlayers[4][4] = 7;
+  const beforeMixed = structuredClone(tables);
+  const mixed = {
+    requestId: 'manual-mixed-bets-0001',
+    results: [
+      { playerId: 4, outcome: 'win', color: 'blue', amount: 5 },
+      { playerId: 3, outcome: 'loss', color: 'red', amount: 2 }
+    ]
+  };
+  for (const invalid of [{ color: 'purple' }, { amount: -1 }, { amount: 1.5 }, { color: 'blue' }]) {
+    const body = structuredClone(mixed);
+    Object.assign(body.results[1], invalid);
+    const response = await request(app, '/api/group-blackjack/settle', { method: 'POST', body });
+    assert.equal(response.status, 400);
+    assert.deepEqual(tables, beforeMixed);
+  }
+  const mixedSettlement = await post('/api/group-blackjack/settle', mixed);
+  assert.deepEqual(mixedSettlement.state.participants.map(p => [p.id, p.color, p.bet]),
+    [[4, 'blue', 5], [3, 'red', 2]]);
+  assert.match(mixedSettlement.log, /D: Blue 5개 베팅/);
+  assert.match(mixedSettlement.log, /C: Red 2개 베팅/);
+  assert.deepEqual(tables['플레이어'][4].slice(3, 5), [beforeMixed['플레이어'][4][3], 13]);
+  assert.deepEqual(tables['플레이어'][3].slice(3, 5), [beforeMixed['플레이어'][3][3] - 2, 0]);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {

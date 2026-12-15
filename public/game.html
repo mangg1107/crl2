@@ -76,7 +76,7 @@
 
           <div class="form-row">
             <label for="amount">베팅 금액</label>
-            <input id="amount" type="number" inputmode="numeric" min="0" value="1" oninput="updateBalanceHint()" />
+            <input id="amount" type="number" inputmode="numeric" min="0" value="1" oninput="updateGroupBetPlaceholders(); updateBalanceHint()" />
           </div>
         </div>
         <div class="preview" id="balanceHint" role="status"></div>
@@ -216,6 +216,7 @@
 
             <div class="form-row">
               <span class="field-label">참가자</span>
+              <div class="hint">색상이 공통이거나 수량이 비어 있으면 해당 항목에 상단의 설정을 사용합니다.</div>
               <div id="groupBlackjackParticipantInputs"></div>
             </div>
 
@@ -599,9 +600,18 @@
       return count;
     }
 
+    function updateGroupBetPlaceholders() {
+      const amount = document.getElementById('amount').value;
+      document.querySelectorAll('.group-blackjack-amount').forEach(input => {
+        input.placeholder = amount ? `공통 ${amount}` : '수량 입력';
+      });
+    }
+
     function updateGroupBlackjackPlayers() {
       const container = document.getElementById('groupBlackjackParticipantInputs');
       const participantCount = getGroupBlackjackParticipantCount();
+      const defaultColor = document.getElementById('color').value;
+      const previousRows = [...container.children];
       const previousIds = [...container.querySelectorAll('.group-blackjack-participant-select')]
         .map((select) => Number(select.value));
       const previousOutcomes = [...container.querySelectorAll('.group-blackjack-outcome-select')]
@@ -631,9 +641,33 @@
         select.className = 'group-blackjack-participant-select';
         select.onchange = updateBalanceHint;
         select.appendChild(new Option('플레이어 선택', ''));
-        players.forEach((player) => {
-          select.appendChild(new Option(formatPlayerOption(player, 'groupblackjack'), String(player.id)));
-        });
+        const color = document.createElement('select');
+        color.className = 'group-blackjack-color';
+        color.setAttribute('aria-label', `플레이어 ${index + 1} 칩 색상`);
+        color.add(new Option(`공통 (${CHIP_LABELS[defaultColor]})`, ''));
+        Object.entries(CHIP_LABELS).forEach(([value, name]) => color.add(new Option(name, value)));
+        color.value = previousRows[index]?.querySelector('.group-blackjack-color').value ?? '';
+
+        const amount = document.createElement('input');
+        amount.className = 'group-blackjack-amount';
+        amount.type = 'number';
+        amount.min = '0';
+        amount.inputMode = 'numeric';
+        amount.setAttribute('aria-label', `플레이어 ${index + 1} 베팅 수량`);
+        amount.value = previousRows[index]?.querySelector('.group-blackjack-amount').value ?? '';
+        amount.oninput = updateBalanceHint;
+
+        players.forEach(player => select.add(new Option('', String(player.id))));
+        function refreshBalances() {
+          players.forEach((player, i) => {
+            select.options[i + 1].text = formatPlayerOption(player, 'groupblackjack', color.value || defaultColor);
+          });
+        }
+        refreshBalances();
+        color.onchange = () => {
+          refreshBalances();
+          updateBalanceHint();
+        };
         select.value = Number.isFinite(selectedId) ? String(selectedId) : '';
         outcome.className = 'group-blackjack-outcome-select';
         outcome.setAttribute('aria-label', `플레이어 ${index + 1} 결과`);
@@ -645,26 +679,31 @@
 
         select.id = `${select.className}-${index}`;
         label.htmlFor = select.id;
-        row.append(label, select, outcome);
+        row.append(label, select, outcome, color, amount);
         container.appendChild(row);
       }
 
+      updateGroupBetPlaceholders();
       updateBalanceHint();
       updateGroupBlackjackControls();
     }
 
     function getGroupBlackjackResults() {
-      const playerSelects = [...document.querySelectorAll('.group-blackjack-participant-select')];
-      const outcomeSelects = [...document.querySelectorAll('.group-blackjack-outcome-select')];
-      return playerSelects.map((select, index) => ({
-        playerId: select.value === '' ? NaN : Number(select.value),
-        outcome: outcomeSelects[index]?.value || ''
-      }));
+      const rows = document.querySelectorAll('#groupBlackjackParticipantInputs .participant-row');
+      return [...rows].map(row => {
+        const id = row.querySelector('.group-blackjack-participant-select').value;
+        const amount = row.querySelector('.group-blackjack-amount');
+        return {
+          playerId: id === '' ? NaN : Number(id),
+          outcome: row.querySelector('.group-blackjack-outcome-select').value,
+          color: row.querySelector('.group-blackjack-color').value || document.getElementById('color').value,
+          amount: amount.value || amount.validity.badInput ? amount.valueAsNumber : document.getElementById('amount').valueAsNumber
+        };
+      });
     }
 
-    function validateGroupBlackjackSettlement(results, color, amount) {
+    function validateGroupBlackjackSettlement(results) {
       const participantCount = getGroupBlackjackParticipantCount();
-      const bet = getChipAmount(amount);
       const participantIds = results.map((entry) => entry.playerId);
 
       if (
@@ -687,8 +726,8 @@
         return false;
       }
 
-      if (!Number.isFinite(bet) || bet < 0) {
-        alert('베팅 수량이 올바르지 않습니다.');
+      if (results.some(({ amount }) => !Number.isSafeInteger(amount) || amount < 0)) {
+        alert('베팅 수량은 0 이상의 정수로 입력해 주세요.');
         return false;
       }
 
@@ -699,9 +738,12 @@
         return false;
       }
 
-      const shortPlayers = participants
-        .filter((player) => getChipBalance(player, color) < bet)
-        .map((player) => `${player.name}: ${CHIP_LABELS[color]} ${getChipBalance(player, color)}개`);
+      const shortPlayers = results
+        .filter(({ playerId, color, amount }) => getChipBalance(getPlayerById(playerId), color) < amount)
+        .map(({ playerId, color, amount }) => {
+          const player = getPlayerById(playerId);
+          return `${player.name}: ${CHIP_LABELS[color]} ${getChipBalance(player, color)}개 보유 / 베팅 ${amount}개`;
+        });
 
       if (shortPlayers.length) {
         alert(`잔고가 부족한 참가자가 있습니다.\n${shortPlayers.join('\n')}`);
@@ -867,16 +909,18 @@
             return '';
           }
 
+          const { color, amount: bet } = entry;
+          if (!Number.isSafeInteger(bet) || bet < 0) return `${player.name} 수량 확인`;
           const balance = getChipBalance(player, color);
-          const status = Number.isFinite(bet) && bet > 0 && balance < bet
+          const status = balance < bet
             ? '잔고 부족'
             : '정산 가능';
           const outcome = entry.outcome === 'loss' ? '패배' : '승리';
-          return `${player.name} ${outcome} · ${balance}개 (${status})`;
+          return `${player.name} ${outcome} · ${CHIP_LABELS[color]} ${bet}개 / 잔고 ${balance}개 (${status})`;
         }).filter(Boolean);
 
         balanceHint.textContent = rows.length
-          ? `단체 블랙잭 (${CHIP_LABELS[color]}): ${rows.join(' / ')}`
+          ? `단체 블랙잭: ${rows.join(' / ')}`
           : '';
         return;
       }
@@ -1178,7 +1222,7 @@ ${playerLabel}: ${player.name || '-'}
 
       groupBlackjackSettleButton.disabled = setupLocked;
       document.getElementById('groupBlackjackParticipantCount').disabled = setupLocked;
-      document.querySelectorAll('.group-blackjack-participant-select, .group-blackjack-outcome-select')
+      document.querySelectorAll('#groupBlackjackParticipantInputs :is(select, input)')
         .forEach((select) => { select.disabled = setupLocked; });
       document.getElementById('color').disabled = groupSelected && setupLocked;
       document.getElementById('amount').disabled = groupSelected && setupLocked;
@@ -1186,11 +1230,10 @@ ${playerLabel}: ${player.name || '-'}
 
     function renderGroupBlackjackSettlement(state) {
       const lines = state.participants.map((participant) => (
-        `${participant.name}: ${participant.result} / ${participant.resultChipText}`
+        `${participant.name}: ${CHIP_LABELS[participant.color]} ${participant.bet}개 베팅 / ${participant.result} / ${participant.resultChipText}`
       ));
       groupBlackjackResult.textContent = [
         `정산 결과: ${state.result}`,
-        `베팅: ${CHIP_LABELS[state.color] || state.color} ${state.bet}`,
         `승리 순이익 배율: ${state.payout}:1`,
         ...lines
       ].join('\n');
@@ -1397,14 +1440,9 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
       }
 
       const results = getGroupBlackjackResults();
-      const base = getBasePayload();
-      const payload = {
-        results,
-        color: base.color,
-        amount: getChipAmount(base.amount)
-      };
+      const payload = { results };
 
-      if (!validateGroupBlackjackSettlement(results, payload.color, payload.amount)) {
+      if (!validateGroupBlackjackSettlement(results)) {
         return;
       }
 
