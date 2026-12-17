@@ -13,6 +13,13 @@ class RouletteAliasTest(unittest.TestCase):
     def parse(self, target):
         return parse_standard_bet(f"@**ALEA** 10 / {target}")
 
+    def test_double_zero(self):
+        self.assertEqual(covered_numbers(self.parse("00번")), ["00"])
+        self.assertEqual(covered_numbers(self.parse("0, 00, 36")), ["00", 0, 36])
+        for invalid in ["000", "00,00", "01", "37"]:
+            with self.assertRaises(ValueError):
+                self.parse(invalid)
+
     def test_color_aliases(self):
         for alias in ("레드", "루즈", "rouge"):
             with self.subTest(alias=alias):

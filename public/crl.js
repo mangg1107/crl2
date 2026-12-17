@@ -6,6 +6,7 @@ let workerState = 'stopped';
 let busy = false;
 let hasPlayers = false;
 let updatingBindings = false;
+let bindingRevision = 0;
 let hosted = false;
 let connections = null;
 
@@ -97,7 +98,11 @@ function showBindings() {
     button.setAttribute('aria-label', `${binding.bandName} 연결 해제`);
     button.disabled = binding.playing;
     if (binding.playing) button.title = '게임이 끝나면 연결을 해제할 수 있습니다.';
-    button.addEventListener('click', () => changeBinding('DELETE', { bandName: binding.bandName }));
+    button.addEventListener('click', () => {
+      if (confirm(`${binding.bandName} · #${binding.playerId} 연결을 해제할까요?`)) {
+        changeBinding('DELETE', { bandName: binding.bandName, playerId: binding.playerId });
+      }
+    });
     row.insertCell().append(button);
     return row;
   });
@@ -115,8 +120,10 @@ function showBindings() {
 
 async function refreshBindings() {
   if (updatingBindings) return;
+  const revision = ++bindingRevision;
   try {
     const next = await api('crl/bindings');
+    if (revision !== bindingRevision) return;
     if (JSON.stringify(next) !== JSON.stringify(connections)) {
       connections = next;
       showBindings();
@@ -126,6 +133,7 @@ async function refreshBindings() {
       $('load-note').textContent = '';
     }
   } catch (error) {
+    if (revision !== bindingRevision) return;
     if ($('player-count').hidden) {
       const row = tableRow(['참가자 연결을 불러오지 못했습니다.']);
       row.cells[0].colSpan = 4;
@@ -163,7 +171,9 @@ async function loadPlayers() {
 
 async function changeBinding(method, data) {
   if (updatingBindings) return;
+  bindingRevision++;
   updatingBindings = true;
+  $('band-name').disabled = $('player').disabled = true;
   $('bind-button').disabled = true;
   try {
     await api('crl/bindings', method, data);
@@ -174,6 +184,8 @@ async function changeBinding(method, data) {
     note('binding-note', error.message, true);
   } finally {
     updatingBindings = false;
+    $('band-name').disabled = false;
+    $('player').disabled = !hasPlayers;
     $('bind-button').disabled = !hasPlayers;
     await refreshBindings();
   }

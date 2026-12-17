@@ -1,4 +1,4 @@
-"""베팅 검증, 유럽식 단일 0 룰렛 추첨 및 사용자 지정 순이익 계산."""
+"""0과 00을 구분하는 룰렛 베팅 검증."""
 
 import re
 
@@ -124,9 +124,9 @@ def _parse_standard_body(body):
     target = parts[1].strip()
     value = {"bet_type": "number", "bet_option": None,
              "numbers": [], "chip_count": chips}
-    number = r"(?:0|[1-9][0-9]*)(?:\s*번)?"
+    number = r"(?:00?|[1-9][0-9]*)(?:\s*번)?"
     if re.fullmatch(rf"{number}(?:(?:\s*,\s*|\s+){number})*", target):
-        value["numbers"] = [int(n) for n in re.findall(r"[0-9]+", target)]
+        value["numbers"] = [n if n == "00" else int(n) for n in re.findall(r"[0-9]+", target)]
     else:
         compact = re.sub(r"\s+", "", target).casefold()
         aliases = {
@@ -175,8 +175,8 @@ def validate_bet(bet: dict) -> dict:
     if kind == "number":
         if option is not None or not 1 <= len(numbers) <= 4:
             raise ValueError("Number는 숫자 1~4개만 선택할 수 있습니다.")
-        if any(type(n) is not int or not 0 <= n <= 36 for n in numbers):
-            raise ValueError("숫자는 0~36의 정수만 가능합니다.")
+        if any(n != "00" and (type(n) is not int or not 0 <= n <= 36) for n in numbers):
+            raise ValueError("번호는 00 또는 0~36만 가능합니다.")
         if len(set(numbers)) != len(numbers):
             raise ValueError("같은 숫자를 중복 선택할 수 없습니다.")
     elif kind not in OPTIONS:
@@ -186,12 +186,12 @@ def validate_bet(bet: dict) -> dict:
     return bet
 
 
-def covered_numbers(bet: dict) -> list[int]:
+def covered_numbers(bet: dict) -> list[int | str]:
     """선택한 베팅이 포함하는 번호를 돌려준다."""
     validate_bet(bet)
     kind, option = bet["bet_type"], bet["bet_option"]
     if kind == "number":
-        numbers = bet["numbers"]
+        return sorted(bet["numbers"], key=lambda n: -1 if n == "00" else n)
     elif kind == "dozen":
         start = 1 + 12 * ("1st", "2nd", "3rd").index(option)
         numbers = range(start, start + 12)

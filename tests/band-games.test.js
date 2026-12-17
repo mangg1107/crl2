@@ -4,7 +4,7 @@ const { createBandGames } = require('../lib/band-games');
 const { createApiApp } = require('../lib/rlcm');
 const { payoutChips, rouletteNumbers, settleRoulette } = require('../lib/dealer-rules');
 
-function fixture({ practiceStore } = {}) {
+function fixture({ practiceStore, pocket = 17 } = {}) {
   const rows = [];
   const logs = [];
   const markers = new Set();
@@ -96,11 +96,23 @@ function fixture({ practiceStore } = {}) {
   const slot = index => index.toString(16).padStart(64, '0');
   const command = (games, index, author, input) => games.handle({ key: slot(index), author, command: input });
   return { people, logs, gameRows: rows, markers, payoutRows,
-    games: createBandGames(core, () => 17), reopen: () => createBandGames(core, () => 0), command,
+    games: createBandGames(core, () => pocket), reopen: () => createBandGames(core, () => 0), command,
     setGameResultsEnabled: (enabled) => { gameResultsEnabled = enabled; },
     loseNextResponse: () => { loseResponse = true; },
     rejectNextWrite: () => { rejectWrite = true; } };
 }
+
+test('a stale operator cannot unlink a reassigned BAND name', async () => {
+  const { games, reopen } = fixture();
+  for (const playerId of [true, [1], '1.0', '1e0', null, '']) {
+    await assert.rejects(games.bind({ bandName: '가', playerId }), /참가자/);
+  }
+  await games.bind({ bandName: '가', playerId: '1' });
+  await games.unlink('가', 1);
+  await games.bind({ bandName: '가', playerId: 2 });
+  await assert.rejects(reopen().unlink('가', 1), { status: 409 });
+  assert.deepEqual((await games.list()).map(b => b.playerId), [2]);
+});
 
 test('two players can interleave blackjack turns and settle independently after reopening', async () => {
   const { games, reopen, people, command, logs } = fixture();
@@ -279,6 +291,34 @@ test('BAND conversion uses current web rates and transfers both balances once af
   assert.doesNotMatch(logs[0][3], /잔액/);
 });
 
+test('double zero stays separate from zero in bets, replies and replayed BAND results', async () => {
+  const { games, command, reopen, people } = fixture({ pocket: '00' });
+  await games.bind({ bandName: '가', playerId: 1 });
+  const bet = { game: 'roulette', amount: 1, numbers: ['00'] };
+  const result = await command(games, 1, '가', bet);
+  assert.match(result.reply, /당첨 번호 00/);
+  assert.deepEqual(await command(reopen(), 1, '가', bet), result);
+  assert.equal(people[0].red, 60);
+  assert.deepEqual(rouletteNumbers('number', '0, 00'), [0, '00']);
+  assert.equal(settleRoulette(1, [0, '00'], () => '00').delta, 20);
+  assert.equal(settleRoulette(1, ['00'], () => 0).delta, -1);
+  for (const pick of ['red', 'black', 'even', 'odd', 'high', 'low', 'column', 'dozen', 'number']) {
+    assert.equal(settleRoulette(1, rouletteNumbers(pick, pick === 'number' ? '0' : '1'), () => '00').delta, -1);
+  }
+});
+
+test('roulette draws once and settles every numeric pocket including zero', () => {
+  for (let n = 0; n < 37; n++) {
+    let draws = 0;
+    const spin = settleRoulette(2, [0, 36], () => { draws++; return n; });
+    assert.equal(draws, 1);
+    assert.equal(spin.result, n);
+    assert.equal(spin.delta, n === 0 || n === 36 ? 40 : -2);
+  }
+  for (const n of [-1, 37, 0.5, NaN]) assert.throws(() => settleRoulette(2, [1], () => n), /결과 범위/);
+  for (const bet of [-1, 1.5, Infinity]) assert.throws(() => settleRoulette(bet, [1], () => 2), /정수/);
+});
+
 test('roulette accepts up to four distinct numbers and uses exact truncated payouts', () => {
   const numbers = [0, 5, 8, 17];
   for (const [index, payout] of [40, 20, 13, 9].entries()) {
@@ -299,7 +339,8 @@ test('roulette accepts up to four distinct numbers and uses exact truncated payo
   assert.deepEqual(rouletteNumbers('홀'), rouletteNumbers('odd'));
   assert.equal(settleRoulette(0, [17], () => 17).delta, 0);
   assert.throws(() => rouletteNumbers('number', '1, 2, 3, 4, 5'), /1~4개/);
-  assert.throws(() => rouletteNumbers('number', '00'), /0~36/);
+  assert.throws(() => rouletteNumbers('number', '000'), /0~36/);
+  assert.throws(() => rouletteNumbers('number', '00, 00'), /중복/);
   assert.throws(() => settleRoulette(1, [5, 5], () => 5), /중복 없이/);
   assert.equal(payoutChips(7, 1.2), 8);
 });

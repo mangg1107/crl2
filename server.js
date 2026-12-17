@@ -109,7 +109,7 @@ function createServer({ sheets, spreadsheetId = process.env.GOOGLE_SPREADSHEET_I
     res.sendStatus(204);
   }));
   app.delete('/api/crl/bindings', route(async (req, res) => {
-    await runExclusive(() => games.unlink(req.body.bandName));
+    await runExclusive(() => games.unlink(req.body.bandName, req.body.playerId));
     res.sendStatus(204);
   }));
   app.post('/api/crl/start', route(async (req, res) => {

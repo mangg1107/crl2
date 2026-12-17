@@ -230,7 +230,11 @@ fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
   font-variant-numeric: tabular-nums;
   font-size: 13px;
 }
-.number-board button:first-child { grid-row: span 3; }
+.number-board button { grid-row: span 2; }
+.number-board button[data-color="그린"] { grid-column: 1; grid-row: span 3; }
+.number-board { grid-auto-flow: dense; }
+.number-board button[data-winner] { outline: 3px solid #d88c10; outline-offset: 1px; }
+#rouletteResult { white-space: pre-line; font-weight: 650; margin-top: 12px; }
 .number-board button[aria-pressed="true"] {
   border-color: currentColor;
   box-shadow: inset 0 0 0 2px var(--square), inset 0 0 0 4px currentColor;
@@ -291,7 +295,7 @@ fieldset { margin: 0; min-width: 0; padding: 0; border: 0; }
 }
 @media (max-width: 760px) {
   .number-board { grid-template-columns: 1fr repeat(6, 1fr); }
-  .number-board button:first-child { grid-row: span 6; }
+  .number-board button[data-color="그린"] { grid-row: span 6; }
   .number-board button { min-height: 40px; }
   .log-item button { min-height: 38px; }
 }

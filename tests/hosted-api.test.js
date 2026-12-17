@@ -367,7 +367,7 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     amount: 5,
     extra: { pick: 'number', detail: '17' }
   });
-  assert.equal(typeof unrecordedRoulette.result, 'number',
+  assert.ok(unrecordedRoulette.result === '00' || Number.isInteger(unrecordedRoulette.result),
     'an unrecorded one-shot game must still calculate and return its result');
   assert.equal(unrecordedRoulette.state?.recorded ?? unrecordedRoulette.recorded, false);
 
@@ -717,6 +717,55 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   assert.equal(logs.find(log => log.id === 99992).text, previousText);
   assert.deepEqual(tables['플레이어'][4].slice(3, 5), [beforeMixed['플레이어'][4][3], 13]);
   assert.deepEqual(tables['플레이어'][3].slice(3, 5), [beforeMixed['플레이어'][3][3] - 2, 0]);
+
+  const row = tables['플레이어'][6];
+  const expected = { recorded: true, balance: row[3], limit: row[8] };
+  const roulette = {
+    playerId: 6, gameType: 'roulette', color: 'red', amount: 1,
+    extra: { pick: 'number', detail: '0, 00' }, requestId: 'roulette-test-001', expected
+  };
+  const beforeSpin = structuredClone(tables);
+  for (const invalid of [
+    ...[null, '', ' ', -1, 0.5, '1.9', true, [], {}, '1e3', 2 ** 53].map(amount => ({ amount })),
+    { requestId: '' }, { requestId: ['roulette-test-001'] }, { playerId: true }, { playerId: [1] },
+    { color: 'purple' }, { extra: null }, { extra: { pick: 'dozen', detail: '1rd' } },
+    ...['', '000', '1,', '2,2', [2, 3], '37', '0,1,2,3,4'].map(detail => ({ extra: { pick: 'number', detail } }))
+  ]) {
+    const response = await request(app, '/api/game', { method: 'POST', body: { ...roulette, ...invalid } });
+    assert.equal(response.status, 400);
+  }
+  for (const stale of [{ balance: row[3] + 1 }, { limit: row[8] + 1 }, { recorded: false }]) {
+    const response = await request(app, '/api/game', {
+      method: 'POST', body: { ...roulette, expected: { ...expected, ...stale } }
+    });
+    assert.equal(response.status, 409);
+  }
+  rejectNextBatch = true;
+  console.error = () => {};
+  try {
+    assert.equal((await request(app, '/api/game', { method: 'POST', body: roulette })).status, 500);
+  } finally {
+    console.error = originalConsoleError;
+  }
+  assert.deepEqual(tables, beforeSpin);
+  const spin = await post('/api/game', roulette);
+  assert.equal(spin.win, [0, '00'].includes(spin.result));
+  assert.match(spin.log, /세부: 0, 00/);
+  assert.equal(spin.resultChipBalance, row[3] + (spin.win ? 20 : -1));
+  assert.equal(tables['플레이어'][6][3], spin.resultChipBalance);
+  assert.equal(tables['플레이어'][6][8], row[8] - 1);
+  assert.equal(tables['로그'].length, beforeSpin['로그'].length + 1);
+  assert.equal(tables['로그'].at(-1)[5], 'roulette:' + roulette.requestId);
+  assert.equal(tables['로그'].at(-1)[2], spin.log);
+  assert.ok(spin.logs[0].publicText.includes('결과: ' + spin.result + '\n'));
+  const afterSpin = structuredClone(tables);
+  const restarted = createHostedApi({ env, sheets, lock: (_id, operation) => operation() });
+  for (const instance of [app, restarted]) {
+    const retry = await request(instance, '/api/game', { method: 'POST', body: { ...roulette, expected: undefined } });
+    assert.equal(retry.status, 409);
+    assert.match(retry.data, /이미 정산/);
+  }
+  assert.deepEqual(tables, afterSpin);
 });
 
 test('Postgres lock holds through the operation and releases connections on success and failure', async () => {
