@@ -544,7 +544,7 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   const invalidOutcome = await request(app, '/api/group-blackjack/settle', {
     method: 'POST', body: {
       requestId: 'manual-outcome-00001', color: 'red', amount: 5,
-      results: [{ playerId: 1, outcome: 'draw' }, { playerId: 2, outcome: 'loss' }]
+      results: [{ playerId: 1, outcome: 'invalid' }, { playerId: 2, outcome: 'loss' }]
     }
   });
   assert.equal(invalidOutcome.status, 400);
@@ -683,7 +683,8 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     requestId: 'manual-mixed-bets-0001',
     results: [
       { playerId: 4, outcome: 'win', color: 'blue', amount: 5 },
-      { playerId: 3, outcome: 'loss', color: 'red', amount: 2 }
+      { playerId: 3, outcome: 'loss', color: 'red', amount: 2 },
+      { playerId: 5, outcome: 'draw', color: 'red', amount: 3 }
     ]
   };
   for (const invalid of [{ color: 'purple' }, { amount: -1 }, { amount: 1.5 }, { color: 'blue' }]) {
@@ -695,7 +696,11 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   }
   const mixedSettlement = await post('/api/group-blackjack/settle', mixed);
   assert.deepEqual(mixedSettlement.state.participants.map(p => [p.id, p.color, p.bet]),
-    [[4, 'blue', 5], [3, 'red', 2]]);
+    [[4, 'blue', 5], [3, 'red', 2], [5, 'red', 3]]);
+  assert.equal(mixedSettlement.state.result, '승리 1명 · 패배 1명 · 무승부 1명');
+  assert.equal(mixedSettlement.state.participants[2].delta, 0);
+  assert.deepEqual(tables['플레이어'][5], beforeMixed['플레이어'][5]);
+  assert.match(mixedSettlement.log, /E: Red 3개 베팅 \/ 무승부 \/ Red 0$/m);
   assert.match(mixedSettlement.log, /D: Blue 5개 베팅 \/ 승리 \/ Blue \+6$/m);
   assert.match(mixedSettlement.log, /C: Red 2개 베팅 \/ 패배 \/ Red -2$/m);
   assert.doesNotMatch(mixedSettlement.logs[0].publicText, /현재 잔고/);

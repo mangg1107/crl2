@@ -220,9 +220,9 @@
               <div id="groupBlackjackParticipantInputs"></div>
             </div>
 
-            <div class="hint">2~6명의 승리·패배를 직접 선택하면 즉시 정산합니다. 게임 횟수는 차감하지 않으며, 승리 배율은 <code>게임배율</code> 시트의 <code>blackjack</code> 값을 사용합니다.</div>
+            <div class="hint">2~6명의 승리·패배·무승부를 직접 선택해 정산합니다. 무승부는 칩 변동이 없습니다. 게임 횟수는 차감하지 않으며, 승리 배율은 <code>게임배율</code> 시트의 <code>blackjack</code> 값을 사용합니다.</div>
             <div class="pvp-actions group-blackjack-actions">
-              <button id="groupBlackjackSettleButton" type="button" onclick="settleGroupBlackjack()">승패 결과 적용</button>
+              <button id="groupBlackjackSettleButton" type="button" onclick="settleGroupBlackjack()">정산 결과 적용</button>
             </div>
             <pre id="groupBlackjackResult">아직 적용된 결과가 없습니다.</pre>
           </div>
@@ -245,6 +245,7 @@
     let activeRussianRouletteSessionId = null;
     let activePvpSessionId = null;
     let latestPvpState = null;
+    const GROUP_BLACKJACK_OUTCOMES = { win: '승리', loss: '패배', draw: '무승부' };
     let groupBlackjackBusy = false;
     let pendingGroupBlackjackRequest = null;
     let activeFormulaHighLowSessionId = null;
@@ -671,8 +672,10 @@
         select.value = Number.isFinite(selectedId) ? String(selectedId) : '';
         outcome.className = 'group-blackjack-outcome-select';
         outcome.setAttribute('aria-label', `플레이어 ${index + 1} 결과`);
-        outcome.append(new Option('승리', 'win'), new Option('패배', 'loss'));
-        outcome.value = ['win', 'loss'].includes(previousOutcomes[index])
+        Object.entries(GROUP_BLACKJACK_OUTCOMES).forEach(([value, label]) => {
+          outcome.add(new Option(label, value));
+        });
+        outcome.value = Object.hasOwn(GROUP_BLACKJACK_OUTCOMES, previousOutcomes[index])
           ? previousOutcomes[index]
           : 'win';
         outcome.onchange = updateBalanceHint;
@@ -716,8 +719,8 @@
         return false;
       }
 
-      if (results.some((entry) => !['win', 'loss'].includes(entry.outcome))) {
-        alert('각 참가자의 승리 또는 패배를 선택해 주세요.');
+      if (results.some((entry) => !Object.hasOwn(GROUP_BLACKJACK_OUTCOMES, entry.outcome))) {
+        alert('각 참가자의 승리, 패배, 무승부 중 하나를 선택해 주세요.');
         return false;
       }
 
@@ -915,7 +918,7 @@
           const status = balance < bet
             ? '잔고 부족'
             : '정산 가능';
-          const outcome = entry.outcome === 'loss' ? '패배' : '승리';
+          const outcome = GROUP_BLACKJACK_OUTCOMES[entry.outcome];
           return `${player.name} ${outcome} · ${CHIP_LABELS[color]} ${bet}개 / 잔고 ${balance}개 (${status})`;
         }).filter(Boolean);
 
