@@ -65,7 +65,7 @@ function createServer({ sheets, spreadsheetId = process.env.GOOGLE_SPREADSHEET_I
     let buffered = '';
     child.stderr.on('data', chunk => {
       buffered += chunk;
-      const lines = buffered.split('\n');
+      const lines = buffered.split(/\r?\n/);
       buffered = lines.pop();
       for (const line of lines) {
         if (line === 'CRL_READY') {

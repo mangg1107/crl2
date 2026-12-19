@@ -120,6 +120,7 @@
 
             <button id="roulettePlay" type="button" onclick="playRoulette()" disabled>룰렛 돌리기</button>
             <p id="rouletteResult" class="preview" role="status" aria-live="polite" hidden></p>
+            <button id="rouletteClear" type="button" class="secondary" onclick="clearRouletteRetry()" hidden>기록 확인 후 재시도 종료</button>
           </div>
 
           <div id="baccaratFields" style="display:none;">
@@ -133,9 +134,10 @@
             </div>
 
             <div class="hint">첫 두 장이 한쪽이라도 8·9면 즉시 승부 · 양쪽이 0~7이면 히트 또는 스탠드</div>
-            <button type="button" onclick="startBaccarat()">바카라 시작</button>
-            <button id="baccaratHitButton" type="button" onclick="baccaratAction('hit')" disabled>히트</button>
-            <button id="baccaratStandButton" type="button" onclick="baccaratAction('stand')" disabled>스탠드</button>
+            <button type="button" onclick="playCard('baccarat', 'start')">바카라 시작</button>
+            <button type="button" class="secondary" onclick="playCard('baccarat', 'current')">이어하기</button>
+            <button id="baccaratHitButton" type="button" onclick="playCard('baccarat', 'hit')" disabled>히트</button>
+            <button id="baccaratStandButton" type="button" onclick="playCard('baccarat', 'stand')" disabled>스탠드</button>
             <pre id="baccaratState">진행 중인 바카라가 없습니다.</pre>
           </div>
 
@@ -203,9 +205,10 @@
 
           <div id="blackjackControls" style="display:none;">
             <div class="hint">판마다 52장 덱 사용 · 배율은 게임배율 시트 기준 · 무승부는 베팅금 반환</div>
-            <button type="button" onclick="startBlackjack()">블랙잭 시작</button>
-            <button id="hitButton" type="button" onclick="blackjackAction('hit')" disabled>히트</button>
-            <button id="standButton" type="button" onclick="blackjackAction('stand')" disabled>스탠드</button>
+            <button type="button" onclick="playCard('blackjack', 'start')">블랙잭 시작</button>
+            <button type="button" class="secondary" onclick="playCard('blackjack', 'current')">이어하기</button>
+            <button id="hitButton" type="button" onclick="playCard('blackjack', 'hit')" disabled>히트</button>
+            <button id="standButton" type="button" onclick="playCard('blackjack', 'stand')" disabled>스탠드</button>
             <pre id="blackjackState">진행 중인 블랙잭이 없습니다.</pre>
           </div>
 
@@ -241,8 +244,8 @@
   <script src="/logs.js"></script>
   <script src="/players.js"></script>
   <script>
-    let activeBlackjackPlayerId = null;
-    let activeBaccaratPlayerId = null;
+    const activeHands = {};
+    let cardBusy = false;
     let activeRussianRouletteSessionId = null;
     let activePvpSessionId = null;
     let latestPvpState = null;
@@ -286,8 +289,11 @@
     const gameResultsSettingButton = document.getElementById('gameResultsSettingButton');
     const roulettePlay = document.getElementById('roulettePlay');
     const rouletteResult = document.getElementById('rouletteResult');
+    const rouletteClear = document.getElementById('rouletteClear');
+    const rouletteStorageKey = 'crl2.pendingRoulette';
     let rouletteBusy = false;
     let pendingRoulette = null;
+    let rouletteStored = false;
 
     function renderGameResultsSetting() {
       const loaded = typeof gameResultsEnabled === 'boolean';
@@ -312,8 +318,19 @@
         : !loaded
         ? '설정 불러오는 중'
         : enabled ? '시트 저장 끄기' : '시트 저장 켜기';
-      roulettePlay.disabled = gameResultsSettingButton.disabled =
-        gameResultsSettingFailed || !loaded || gameResultsSettingBusy || rouletteBusy;
+      const busy = gameResultsSettingFailed || !loaded || gameResultsSettingBusy || rouletteBusy || cardBusy;
+      gameResultsSettingButton.disabled = busy || Boolean(pendingRoulette);
+      roulettePlay.disabled = busy;
+      rouletteClear.hidden = rouletteBusy || !pendingRoulette;
+      roulettePlay.textContent = rouletteBusy ? '정산 중…' : pendingRoulette ? '같은 요청 재시도' : '룰렛 돌리기';
+      if (!rouletteBusy && pendingRoulette) {
+        const changed = pendingRoulette.fingerprint !== JSON.stringify(getRoulettePayload());
+        roulettePlay.disabled = busy || changed;
+        showRoulette(changed && loaded
+          ? '이전 요청과 현재 정보가 다릅니다. 잔액과 진행 기록을 확인한 후 재시도를 종료하세요.'
+          : '정산 여부를 확인할 수 없습니다. 진행 기록을 먼저 확인하세요. 재시도 시 기록이 없으면 실제로 정산합니다.' +
+            (rouletteStored ? '' : ' 이 탭을 새로고침하면 요청 번호가 사라집니다.'));
+      }
       gameResultsSettingButton.setAttribute('aria-checked', String(enabled));
       gameResultsSettingButton.setAttribute('aria-busy', String(gameResultsSettingBusy));
     }
@@ -384,8 +401,9 @@
       if (!res.ok || !Array.isArray(data)) throw new Error(data.error || '참가자를 불러오지 못했습니다.');
       if (!data.length) throw new Error('등록된 참가자가 없습니다. 참가자 시트를 확인하세요.');
       players = data;
-      gameSection.disabled = false;
       refreshGamePlayers();
+      restoreRouletteRetry();
+      gameSection.disabled = false;
     }
 
     function refreshGamePlayers() {
@@ -595,16 +613,11 @@
       return getTwoPlayerParticipantIds('pvp-participant-select');
     }
 
-    function getGroupBlackjackParticipantCount() {
-      const input = document.getElementById('groupBlackjackParticipantCount');
-      const rawCount = Math.floor(Number(input.value));
-      const count = Number.isFinite(rawCount) ? Math.min(6, Math.max(2, rawCount)) : 2;
-
-      if (String(count) !== input.value) {
-        input.value = String(count);
-      }
-
-      return count;
+    function getParticipantCount(id) {
+      const input = document.getElementById(id);
+      const count = getChipAmount(input.value);
+      const max = Math.min(players.length, Number(input.max || players.length));
+      return count >= 2 && count <= max ? count : NaN;
     }
 
     function updateGroupBetPlaceholders() {
@@ -616,7 +629,8 @@
 
     function updateGroupBlackjackPlayers() {
       const container = document.getElementById('groupBlackjackParticipantInputs');
-      const participantCount = getGroupBlackjackParticipantCount();
+      const participantCount = getParticipantCount('groupBlackjackParticipantCount');
+      if (!Number.isFinite(participantCount)) return;
       const defaultColor = document.getElementById('color').value;
       const previousRows = [...container.children];
       const previousIds = [...container.querySelectorAll('.group-blackjack-participant-select')]
@@ -706,13 +720,13 @@
           playerId: id === '' ? NaN : Number(id),
           outcome: row.querySelector('.group-blackjack-outcome-select').value,
           color: row.querySelector('.group-blackjack-color').value || document.getElementById('color').value,
-          amount: amount.value || amount.validity.badInput ? amount.valueAsNumber : document.getElementById('amount').valueAsNumber
+          amount: getChipAmount(amount.value || amount.validity.badInput ? amount.value : document.getElementById('amount').value)
         };
       });
     }
 
     function validateGroupBlackjackSettlement(results) {
-      const participantCount = getGroupBlackjackParticipantCount();
+      const participantCount = getParticipantCount('groupBlackjackParticipantCount');
       const participantIds = results.map((entry) => entry.playerId);
 
       if (
@@ -764,7 +778,8 @@
 
     function updateFormulaHighLowPlayers() {
       const participantInputs = document.getElementById('formulaParticipantInputs');
-      const participantCount = getFormulaParticipantCount();
+      const participantCount = getParticipantCount('formulaParticipantCount');
+      if (!Number.isFinite(participantCount)) return;
       const previousIds = [...participantInputs.querySelectorAll('.formula-participant-select')]
         .map((select) => Number(select.value));
       const usedIds = new Set();
@@ -802,19 +817,18 @@
       updateBalanceHint();
     }
 
-    function getFormulaParticipantCount() {
-      const count = Math.floor(Number(document.getElementById('formulaParticipantCount').value));
-      return Number.isFinite(count) && count >= 2 ? count : 2;
-    }
-
     function getFormulaParticipantIds() {
       return [...document.querySelectorAll('.formula-participant-select')]
         .map((select) => (select.value === '' ? NaN : Number(select.value)));
     }
 
     function validateFormulaHighLowStart(participantIds, color, amount) {
-      const participantCount = getFormulaParticipantCount();
+      const participantCount = getParticipantCount('formulaParticipantCount');
       const bet = getChipAmount(amount);
+      if (!Number.isFinite(participantCount)) {
+        alert('등록 인원 내에서 2~20명의 참가자를 선택하세요.');
+        return false;
+      }
 
       if (participantIds.length !== participantCount || participantIds.some((id) => !Number.isFinite(id))) {
         alert(`참가자 ${participantCount}명을 선택하세요.`);
@@ -893,6 +907,11 @@
 
       renderPlayerOptions();
       balanceHint.removeAttribute('data-error');
+      if (gameType !== 'groupblackjack' && (!Number.isSafeInteger(bet) || bet < 0)) {
+        balanceHint.setAttribute('data-error', '');
+        balanceHint.textContent = '베팅 금액은 0 이상의 정수로 입력하세요.';
+        return;
+      }
 
       if (gameType === 'pvpbaccarat' || gameType === 'pvpblackjack') {
         const selectedPlayers = getPvpParticipantIds()
@@ -985,7 +1004,8 @@
 
     function updateRussianRoulettePlayers() {
       const participantInputs = document.getElementById('russianParticipantInputs');
-      const participantCount = getRussianRouletteParticipantCount();
+      const participantCount = getParticipantCount('russianParticipantCount');
+      if (!Number.isFinite(participantCount)) return;
       const previousIds = [...participantInputs.querySelectorAll('.russian-participant-select')]
         .map((select) => Number(select.value));
       const usedIds = new Set();
@@ -1023,17 +1043,16 @@
       updateBalanceHint();
     }
 
-    function getRussianRouletteParticipantCount() {
-      const count = Math.floor(Number(document.getElementById('russianParticipantCount').value));
-      return Number.isFinite(count) && count >= 2 ? count : 2;
-    }
-
     function getRussianRouletteParticipantIds() {
       return [...document.querySelectorAll('.russian-participant-select')]
         .map((select) => (select.value === '' ? NaN : Number(select.value)));
     }
 
     function validateRussianRouletteParticipants(participantIds, participantCount) {
+      if (!Number.isFinite(participantCount)) {
+        alert('등록 인원 내에서 2명 이상의 참가자를 선택하세요.');
+        return false;
+      }
       if (participantIds.length !== participantCount) {
         alert(`참가자 ${participantCount}명을 선택하세요.`);
         return false;
@@ -1302,7 +1321,7 @@ ${playerLabel}: ${player.name || '-'}
       return {
         playerId: Number(document.getElementById('playerId').value),
         color: document.getElementById('color').value,
-        amount: Number(document.getElementById('amount').value)
+        amount: getChipAmount(document.getElementById('amount').value)
       };
     }
 
@@ -1314,30 +1333,81 @@ ${playerLabel}: ${player.name || '-'}
       }
     }
 
-    async function playRoulette() {
-      if (rouletteBusy || roulettePlay.disabled || gameSection.disabled) return;
+    function getRoulettePayload() {
       const payload = getBasePayload();
-      const { playerId, color, amount } = payload;
-      if (!document.getElementById('amount').value || !Number.isSafeInteger(amount) || amount < 0) {
-        return showRoulette('베팅 금액은 0 이상의 정수로 입력하세요.');
-      }
-      if (!validatePlayerBet(playerId, color, amount)) return;
-      const player = getPlayerById(playerId);
+      const player = getPlayerById(payload.playerId);
       payload.gameType = 'roulette';
       payload.extra = { pick: document.getElementById('rouletteBetType').value, detail: getRouletteDetail() };
       payload.expected = {
         recorded: gameResultsEnabled,
-        balance: getChipBalance(player, color),
+        balance: getChipBalance(player, payload.color),
         limit: getPlayerGameLimit(player, 'roulette') ?? null
       };
+      return payload;
+    }
+
+    function setRouletteRetry(request, restored = false) {
+      pendingRoulette = request;
+      gameSection.querySelectorAll('.fields select, #amount, #rouletteFields input, #rouletteFields select, #number-board button')
+        .forEach(control => { control.disabled = Boolean(request); });
+      rouletteStored = restored;
+      if (restored || (request && !gameResultsEnabled)) return;
+      try {
+        if (request) {
+          sessionStorage.setItem(rouletteStorageKey, JSON.stringify(request));
+          rouletteStored = true;
+        } else {
+          sessionStorage.removeItem(rouletteStorageKey);
+        }
+      } catch { /* Keep the request in memory if storage is unavailable. */ }
+    }
+
+    function restoreRouletteRetry() {
+      let saved;
+      try { saved = sessionStorage.getItem(rouletteStorageKey); } catch { return; }
+      if (saved === null) return;
+      document.getElementById('gameType').value = 'roulette';
+      try {
+        const request = JSON.parse(saved);
+        const payload = JSON.parse(request.fingerprint);
+        if (typeof request.requestId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(request.requestId) ||
+            !getPlayerById(payload.playerId)) throw Error();
+        for (const key of ['playerId', 'color', 'amount']) document.getElementById(key).value = payload[key];
+        document.getElementById('rouletteBetType').value = payload.extra.pick;
+        updateGameFields();
+        if (payload.extra.pick === 'number') numberInput.value = payload.extra.detail;
+        else document.getElementById('rouletteDetailSelect').value = payload.extra.detail;
+        syncNumberBoard();
+        setRouletteRetry(request, true);
+      } catch {
+        setRouletteRetry({}, true);
+      }
+      renderGameResultsSetting();
+    }
+
+    function clearRouletteRetry() {
+      if (!confirm('진행 기록과 잔액을 확인하셨나요? 재시도를 종료하면 다음 룰렛은 새로 정산됩니다.')) return;
+      setRouletteRetry(null);
+      showRoulette('재시도를 종료했습니다. 다음 룰렛은 새로 정산됩니다.');
+      renderGameResultsSetting();
+    }
+
+    async function playRoulette() {
+      if (rouletteBusy || roulettePlay.disabled || gameSection.disabled) return;
+      const payload = getRoulettePayload();
+      const { playerId, color, amount } = payload;
+      if (!Number.isSafeInteger(amount) || amount < 0) {
+        return showRoulette('베팅 금액은 0 이상의 정수로 입력하세요.');
+      }
+      if (!validatePlayerBet(playerId, color, amount)) return;
+      const player = getPlayerById(playerId);
       const fingerprint = JSON.stringify(payload);
       if (pendingRoulette && pendingRoulette.fingerprint !== fingerprint) {
-        return showRoulette('이전 정산을 확인할 수 없습니다. 새로고침 후 진행 기록을 확인하세요.');
+        return renderGameResultsSetting();
       }
-      pendingRoulette ??= { fingerprint, requestId: createGameRequestId() };
+      if (!pendingRoulette) setRouletteRetry({ fingerprint, requestId: createGameRequestId() });
       payload.requestId = pendingRoulette.requestId;
       rouletteBusy = gameSection.disabled = true;
-      roulettePlay.textContent = '정산 중…';
       renderGameResultsSetting();
       showRoulette('룰렛 결과를 확인하고 있습니다.');
       try {
@@ -1347,8 +1417,8 @@ ${playerLabel}: ${player.name || '-'}
           body: JSON.stringify(payload)
         });
         const data = await readResponse(res);
-        if (!res.ok && res.status < 500) {
-          pendingRoulette = null;
+        if ([400, 404, 409].includes(res.status) && data?.error) {
+          setRouletteRetry(null);
           return showRoulette(data.error || '게임을 처리하지 못했습니다.');
         }
         const validPocket = data.result === '00' || (Number.isInteger(data.result) && data.result >= 0 && data.result <= 36);
@@ -1358,12 +1428,14 @@ ${playerLabel}: ${player.name || '-'}
         renderLogs(data.recorded ? data.logs : data.logs.map(log => ({ ...log, type: '룰렛 · 연습 (미저장)' })));
         mergeGamePlayers(data);
         showRoulette(`${player.name} · 당첨 번호 ${data.result} · ${data.win ? '승리' : '패배'} · ${mode}\n${data.resultChipText || ''}`, data.result);
-        pendingRoulette = null;
+        setRouletteRetry(null);
       } catch {
-        showRoulette('정산 여부를 확인할 수 없습니다. 진행 기록을 확인하세요. 같은 입력으로 재시도하면 기존 요청 번호를 사용합니다.');
+        if (!payload.expected.recorded) {
+          setRouletteRetry(null);
+          showRoulette('연습 결과를 확인하지 못했습니다. 다시 돌리면 새로 추첨합니다.');
+        }
       } finally {
         rouletteBusy = gameSection.disabled = false;
-        roulettePlay.textContent = pendingRoulette ? '같은 요청 재시도' : '룰렛 돌리기';
         renderGameResultsSetting();
       }
     }
@@ -1673,7 +1745,7 @@ ${participantText || '참가자 없음'}
 
     async function startRussianRoulette() {
       const basePayload = getBasePayload();
-      const participantCount = getRussianRouletteParticipantCount();
+      const participantCount = getParticipantCount('russianParticipantCount');
       const participantIds = getRussianRouletteParticipantIds();
 
       if (!validateRussianRouletteParticipants(participantIds, participantCount)) {
@@ -1748,66 +1820,60 @@ ${participantText || '참가자 없음'}
       russianTriggerButton.disabled = state.done;
     }
 
-    async function startBaccarat() {
-      const payload = {
-        ...getBasePayload(),
-        side: document.getElementById('baccaratSide').value
-      };
-
-      if (!validatePlayerBet(payload.playerId, payload.color, payload.amount)) {
-        return;
+    async function playCard(kind, action) {
+      if (cardBusy || gameSection.disabled || gameResultsSettingBusy) return;
+      const playerId = Number(document.getElementById('playerId').value);
+      const payload = { playerId };
+      let route = action;
+      if (action === 'start') {
+        Object.assign(payload, getBasePayload(), { expectedRecorded: gameResultsEnabled });
+        if (!validatePlayerBet(playerId, payload.color, payload.amount)) return;
+        if (kind === 'baccarat') payload.side = document.getElementById('baccaratSide').value;
+      } else if (action !== 'current') {
+        const hand = activeHands[kind];
+        if (!hand || hand.playerId !== playerId) {
+          return alert('선택한 참가자의 이어하기를 눌러 현재 패를 확인하세요.');
+        }
+        route = 'action';
+        Object.assign(payload, { action, turnId: hand.turnId });
       }
 
-      const res = await fetch('/api/baccarat/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
-
-      activeBaccaratPlayerId = data.state.done ? null : payload.playerId;
-      renderBaccaratState(data.state);
-      renderLogs(data.logs);
-      mergeGamePlayers(data);
-
-      if (data.state.done) {
-        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
+      cardBusy = gameSection.disabled = true;
+      renderGameResultsSetting();
+      try {
+        const res = await fetch(`/api/${kind}/${route}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await readResponse(res);
+        if (!res.ok) return alert(data.error || '게임을 처리하지 못했습니다. 이어하기로 현재 패를 확인하세요.');
+        const { state } = data;
+        if (state.playerId !== playerId || (!state.done && !state.turnId)) throw Error();
+        activeHands[kind] = state.done ? null : state;
+        if (kind === 'baccarat') renderBaccaratState(state);
+        else renderBlackjackState(state);
+        if (data.logs) renderLogs(data.logs);
+        if (data.players) mergeGamePlayers(data);
+        if (state.done && (kind === 'baccarat' || action !== 'start')) {
+          alert(`${kind === 'baccarat' ? 'Baccarat' : 'Blackjack'} ${state.outcome || state.result}${state.resultChipText ? '\n' + state.resultChipText : ''}`);
+        }
+      } catch {
+        alert('응답을 확인하지 못했습니다. 새 판을 시작하기 전에 이어하기와 진행 기록을 확인하세요.');
+      } finally {
+        cardBusy = gameSection.disabled = false;
+        renderGameResultsSetting();
       }
     }
 
-    async function baccaratAction(action) {
-      const playerId = activeBaccaratPlayerId || Number(document.getElementById('playerId').value);
-      const res = await fetch('/api/baccarat/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId, action })
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
-
-      renderBaccaratState(data.state);
-      renderLogs(data.logs);
-      mergeGamePlayers(data);
-
-      if (data.state.done) {
-        activeBaccaratPlayerId = null;
-        alert(`Baccarat ${data.state.outcome}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
-      }
+    function cardHandLabel(state) {
+      const name = getPlayerById(state.playerId)?.name || '#' + state.playerId;
+      return `${name} · ${CHIP_LABELS[state.color]} ${state.bet}칩 · ${state.recorded ? '저장' : '연습'}`;
     }
 
     function renderBaccaratState(state) {
-      baccaratStateBox.textContent = `베팅 대상: ${state.side}
+      baccaratStateBox.textContent = `${cardHandLabel(state)}
+베팅 대상: ${state.side}
 플레이어 카드: ${state.playerCards.join(', ')} (${state.playerTotal})
 뱅커 카드: ${state.bankerCards.join(', ')} (${state.bankerTotal})
 플레이어 선택: ${state.playerAction || '-'}
@@ -1820,59 +1886,10 @@ ${participantText || '참가자 없음'}
       baccaratStandButton.disabled = state.done;
     }
 
-    async function startBlackjack() {
-      const payload = getBasePayload();
-
-      if (!validatePlayerBet(payload.playerId, payload.color, payload.amount)) {
-        return;
-      }
-
-      const res = await fetch('/api/blackjack/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
-
-      activeBlackjackPlayerId = payload.playerId;
-      renderBlackjackState(data.state);
-      renderLogs(data.logs);
-      mergeGamePlayers(data);
-    }
-
-    async function blackjackAction(action) {
-      const playerId = activeBlackjackPlayerId || Number(document.getElementById('playerId').value);
-      const res = await fetch('/api/blackjack/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerId, action })
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
-
-      renderBlackjackState(data.state);
-      renderLogs(data.logs);
-      mergeGamePlayers(data);
-
-      if (data.state.done) {
-        activeBlackjackPlayerId = null;
-        alert(`Blackjack ${data.state.result}${data.state.resultChipText ? `\n${data.state.resultChipText}` : ''}`);
-      }
-    }
 
     function renderBlackjackState(state) {
-      blackjackStateBox.textContent = `플레이어 카드: ${state.playerCards.join(', ')} (${state.playerValue})
+      blackjackStateBox.textContent = `${cardHandLabel(state)}
+플레이어 카드: ${state.playerCards.join(', ')} (${state.playerValue})
 공개 카드: ${state.openCard || state.dealerCards[0] || '-'}
 딜러 카드: ${state.dealerCards.join(', ')} (${state.dealerValue})
 뽑은 카드: ${state.lastDraw || '-'}

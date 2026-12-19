@@ -219,12 +219,36 @@ test('BAND games still return results without changing Sheets while recording is
   assert.match(afterFinish.reply, /진행 중인 바카라나 블랙잭이 없/);
 });
 
-test('BAND unrecorded card state survives a new API instance through the practice store', async () => {
+test('a new roulette spin uses the current setting without changing an open hand’s mode', async () => {
+  for (const recordedHand of [false, true]) {
+    const { games, people, logs, command, setGameResultsEnabled } = fixture();
+    await games.bind({ bandName: '가', playerId: 1 });
+    setGameResultsEnabled(recordedHand);
+    await command(games, 1, '가', { game: 'blackjack', amount: 5 });
+    const before = people[0].red;
+    setGameResultsEnabled(!recordedHand);
+    const spin = await command(games, 2, '가', { game: 'roulette', amount: 1, numbers: [17] });
+    assert.match(spin.reply, /당첨 번호 17/);
+    assert.equal(people[0].red, before + (recordedHand ? 0 : 40));
+    assert.equal(logs.length, recordedHand ? 0 : 1);
+    assert.equal((await games.list())[0].playing, true);
+    const blocked = await command(games, 3, '가', { game: 'blackjack', amount: 1 });
+    assert.match(blocked.reply, /먼저 마쳐/);
+    const finished = await command(games, 4, '가', { action: 'stand' });
+    assert.match(finished.reply, /승리|패배|무승부/);
+    assert.equal((await games.list())[0].playing, false);
+    assert.equal(logs.length, 1);
+    assert.equal(logs[0][1], recordedHand ? 'blackjack' : 'roulette');
+  }
+});
+
+test('BAND unrecorded card state stays consistent across active API instances', async () => {
   const stored = new Map();
   const practiceStore = {
     async get(namespace, key) { return stored.get(`${namespace}:${key}`) ?? null; },
-    async set(namespace, key, value) {
-      stored.set(`${namespace}:${key}`, structuredClone(value));
+    async setMany(entries) {
+      assert.equal(entries.length, 2);
+      for (const [namespace, key, value] of entries) stored.set(`${namespace}:${key}`, structuredClone(value));
     },
     async delete(namespace, key) { stored.delete(`${namespace}:${key}`); }
   };
@@ -241,6 +265,13 @@ test('BAND unrecorded card state survives a new API instance through the practic
   assert.doesNotMatch(finished.reply, /미반영|Sheets/);
   assert.equal(setup.people[0].red, 20);
   assert.equal(setup.logs.length, 0);
+  assert.equal((await setup.games.list())[0].playing, false);
+  assert.deepEqual(await setup.command(setup.games, 2, '가', { action: 'stand' }), finished);
+  const afterFinish = await setup.command(setup.games, 3, '가', { action: 'stand' });
+  assert.match(afterFinish.reply, /진행 중인 바카라나 블랙잭이 없/);
+  stored.clear();
+  const afterExpiry = await setup.command(setup.games, 1, '가', { action: 'balance' });
+  assert.match(afterExpiry.reply, /잔고 안내/);
 });
 
 test('duplicate roulette after a lost response returns original result and applies coins once', async () => {

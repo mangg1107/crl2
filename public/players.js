@@ -15,7 +15,8 @@ function mergePlayerData(updates) {
 }
 
 function getChipAmount(value) {
-  return Math.floor(Number(value));
+  if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+  return Number.isSafeInteger(value) && value >= 0 ? value : NaN;
 }
 
 function getChipBalance(player, color) {

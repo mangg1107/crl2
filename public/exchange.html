@@ -182,6 +182,7 @@
     </fieldset>
   </main>
   <script src="/players.js"></script>
+  <script src="/chip-math.js"></script>
   <script>
     let rates = {};
 
@@ -322,7 +323,7 @@
       const from = getPlayerById(document.getElementById('fromPlayer').value);
       const to = getPlayerById(document.getElementById('toPlayer').value);
       const color = document.getElementById('moveColor').value;
-      const amount = Math.max(0, getChipAmount(document.getElementById('moveAmount').value));
+      const amount = getChipAmount(document.getElementById('moveAmount').value) || 0;
       const hint = document.getElementById('moveHint');
       const balance = getChipBalance(from, color);
       const receiving = getChipBalance(to, color);
@@ -348,13 +349,14 @@
       const amount = getChipAmount(document.getElementById('convertAmount').value);
       const balance = getChipBalance(player, from);
       const result = amount > 0 && rates[from] && rates[to]
-        ? Math.floor(amount * rates[from] / rates[to]) : null;
+        ? convertedChips(amount, rates[from], rates[to]) : null;
       const hint = document.getElementById('convertHint');
-      const warning = amount > balance ? '잔고 부족' : result === 0 ? '환전 수량을 늘려 주세요.' : '';
+      const warning = amount > balance ? '잔고 부족' : Number.isNaN(result) ? '수량 범위 초과'
+        : result === 0 ? '환전 수량을 늘려 주세요.' : '';
       hint.toggleAttribute('data-error', from !== to && Boolean(warning));
       hint.textContent = !player ? '' : from === to
         ? '변환 전과 후의 칩 색을 다르게 선택하세요.'
-        : `${CHIP_LABELS[from]} 보유 ${balance}개 · 예상 지급 ${CHIP_LABELS[to]} ${result ?? '–'}개${warning ? ' · ' + warning : ''}`;
+        : `${CHIP_LABELS[from]} 보유 ${balance}개 · 예상 지급 ${CHIP_LABELS[to]} ${Number.isFinite(result) ? result : '–'}개${warning ? ' · ' + warning : ''}`;
     }
 
     function fallbackCopyText(text) {
@@ -415,7 +417,7 @@
       const amount = getChipAmount(document.getElementById('adjustAmount').value);
 
       if (!Number.isFinite(amount) || amount <= 0) {
-        ui.notify('조정 수량을 1 이상으로 입력하세요.');
+        ui.notify('조정 수량을 1 이상의 정수로 입력하세요.');
         return;
       }
 
@@ -456,7 +458,7 @@
       const amount = getChipAmount(document.getElementById('moveAmount').value);
 
       if (!Number.isFinite(amount) || amount <= 0) {
-        ui.notify('이동 수량을 1 이상으로 입력하세요.');
+        ui.notify('이동 수량을 1 이상의 정수로 입력하세요.');
         return;
       }
 
@@ -523,8 +525,12 @@
     async function convertChip() {
       const amount = getChipAmount(document.getElementById('convertAmount').value);
 
+      if (!Object.keys(CHIP_LABELS).every(color => Number.isFinite(rates[color]) && rates[color] > 0)) {
+        ui.notify('환율을 불러온 뒤 다시 시도하세요.');
+        return;
+      }
       if (!Number.isFinite(amount) || amount <= 0) {
-        ui.notify('환전 수량을 1 이상으로 입력하세요.');
+        ui.notify('환전 수량을 1 이상의 정수로 입력하세요.');
         return;
       }
 
@@ -539,6 +545,7 @@
           playerId: Number(document.getElementById('convertPlayer').value),
           fromColor: document.getElementById('fromColor').value,
           toColor: document.getElementById('toColor').value,
+          expectedRates: rates,
           amount
         })
       });

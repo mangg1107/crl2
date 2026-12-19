@@ -6,6 +6,7 @@ const { test } = require('node:test');
 const { createHostedApi } = require('../lib/hosted-api');
 const { createPostgresLock } = require('../lib/postgres-lock');
 const { createApiApp } = require('../lib/rlcm');
+const { convertedChips } = require('../public/chip-math');
 
 async function request(app, url, { method = 'GET', headers = {}, body } = {}) {
   const chunks = [];
@@ -248,7 +249,7 @@ test('an RLCM response waits for the hosted lock transaction to finish', async (
   assert.equal(result.headers.location, '/dashboard.html');
 });
 
-test('the hosted API settles PvP and manual six-player blackjack atomically', async () => {
+function hostedFixture() {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Seoul' }).format(new Date());
   const atomicBatches = [];
   let readRequests = 0;
@@ -345,6 +346,152 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     assert.equal(response.status, 200, response.data);
     return JSON.parse(response.data.split('\r\n\r\n')[1]);
   }
+  return { app, post, tables, sheets, sheetIds, atomicBatches,
+    reads: () => readRequests, failNextBatch: () => { rejectNextBatch = true; } };
+}
+
+test('invalid chip quantities and ambiguous participants do not reach Sheets', async () => {
+  const { app, reads } = hostedFixture();
+  for (const url of ['/api/convert', '/api/chips/adjust', '/api/exchange', '/api/blackjack/start',
+    '/api/baccarat/start', '/api/game', '/api/group-blackjack/settle', '/api/pvp-blackjack/start']) {
+    for (const amount of [null, true, [], '1.5', 1.5, '1e3', '', -1, 2 ** 53]) {
+      const { status } = await request(app, url, { method: 'POST', body: { amount } });
+      assert.equal(status, 400, url);
+    }
+  }
+  for (const body of [{ participantIds: [1, '1', 2] }, { participantIds: [1, false] },
+    { participantCount: 2.5 }, { participantIds: '12' }, { playerId: [1] }]) {
+    assert.equal((await request(app, '/api/russian-roulette/start', { method: 'POST', body })).status, 400);
+  }
+  assert.equal(reads(), 0);
+});
+
+test('blank rows are skipped and unlimited games stay unlimited after a chip update', async () => {
+  const { app, post, tables } = hostedFixture();
+  tables['플레이어'].splice(2, 0, []);
+  const player = tables['플레이어'][3];
+  player[8] = '';
+  const listed = await request(app, '/api/players');
+  assert.deepEqual(JSON.parse(listed.data.split('\r\n\r\n')[1]).map(p => p.id), [1, 2, 3, 4, 5, 6]);
+  const updated = await post('/api/chips/adjust', { playerId: '2', action: 'add', color: 'red', amount: '2' });
+  assert.equal(updated.players[0].rouletteLimit, null);
+  assert.deepEqual(tables['플레이어'][2], []);
+  assert.equal(tables['플레이어'][3][3], 22);
+  assert.equal(tables['플레이어'][3][8], '');
+});
+
+test('duplicate IDs and broken balances cannot be silently overwritten', async () => {
+  for (const [column, value] of [[0, 1], [3, '#REF!'], [4, 2.5], [9, '#N/A']]) {
+    const { sheets, tables, atomicBatches } = hostedFixture();
+    tables['플레이어'][2][column] = value;
+    const { bandContext } = createApiApp({ sheets });
+    await assert.rejects(bandContext.loadPlayer(2), { status: 409 });
+    assert.equal(atomicBatches.length, 0);
+  }
+});
+
+test('fractional rates use decimal division before truncating whole chips', () => {
+  assert.equal(convertedChips(1, 0.3, 0.1), 3);
+  assert.equal(convertedChips(5, 1.5, 2), 3);
+  assert.equal(convertedChips(3, 1e-7, 3e-7), 1);
+  assert.equal(convertedChips(Number.MAX_SAFE_INTEGER, 1.1, 1.1), Number.MAX_SAFE_INTEGER);
+  assert.ok(Number.isNaN(convertedChips(Number.MAX_SAFE_INTEGER, 2, 1)));
+  assert.ok(Number.isNaN(convertedChips(10, 1, 0)));
+});
+
+test('conversion checks the latest rates and rejects a stale preview before settlement', async () => {
+  const { app, post, tables, atomicBatches } = hostedFixture();
+  const body = { playerId: 1, fromColor: 'red', toColor: 'blue', amount: 4, expectedRates: { red: 1, blue: 2 } };
+  await request(app, '/api/rates');
+  tables['칩가치'][2][1] = 4;
+  const stale = await request(app, '/api/convert', { method: 'POST', body });
+  assert.equal(stale.status, 409);
+  assert.equal(atomicBatches.length, 0);
+  body.expectedRates.blue = 4;
+  const converted = await post('/api/convert', body);
+  assert.equal(converted.result, 1);
+  assert.deepEqual(tables['플레이어'][1].slice(3, 5), [16, 1]);
+  tables['칩가치'][1][1] = 0.3;
+  tables['칩가치'][2][1] = 0.1;
+  const exact = await post('/api/convert', { ...body, amount: 1, expectedRates: { red: 0.3, blue: 0.1 } });
+  assert.equal(exact.result, 3);
+  assert.deepEqual(tables['플레이어'][1].slice(3, 5), [15, 4]);
+});
+
+test('unsafe additions, transfers and multiplayer pots cannot change balances', async () => {
+  const { app, tables, atomicBatches } = hostedFixture();
+  const amount = Number.MAX_SAFE_INTEGER;
+  tables['플레이어'][1][3] = tables['플레이어'][2][3] = amount;
+  for (const [url, body] of [
+    ['/api/chips/adjust', { playerId: 1, action: 'add', amount: 1 }],
+    ['/api/exchange', { fromId: 1, toId: 2, amount: 1 }],
+    ['/api/formula-high-low/start', { participantIds: [1, 2], amount }],
+    ['/api/russian-roulette/start', { participantIds: [1, 2], amount }]
+  ]) {
+    const response = await request(app, url, { method: 'POST', body: { ...body, color: 'red' } });
+    assert.equal(response.status, 400, url);
+  }
+  assert.equal(atomicBatches.length, 0);
+});
+
+test('web card games resume without spending another turn and reject stale actions', async () => {
+  const { app, post, tables, atomicBatches } = hostedFixture();
+  const start = { playerId: 1, amount: 2, color: 'red', expectedRecorded: true };
+  const hand = await post('/api/blackjack/current', { playerId: 1 });
+  assert.equal(hand.state.bet, 1);
+  assert.equal(hand.state.recorded, true);
+  assert.equal((await request(app, '/api/blackjack/start', { method: 'POST', body: start })).status, 409);
+  assert.equal(atomicBatches.length, 0);
+  const hit = { playerId: '01', action: 'hit', turnId: hand.state.turnId };
+  const next = await post('/api/blackjack/action', hit);
+  assert.notEqual(next.state.turnId, hit.turnId);
+  const snapshot = structuredClone(tables);
+  assert.equal((await request(app, '/api/blackjack/action', { method: 'POST', body: hit })).status, 409);
+  assert.deepEqual(tables, snapshot);
+  await post('/api/blackjack/action', { playerId: 1, action: 'stand', turnId: next.state.turnId });
+  assert.equal((await request(app, '/api/blackjack/current', { method: 'POST', body: start })).status, 404);
+  await post('/api/settings/game-results', { enabled: false });
+  const changed = await request(app, '/api/baccarat/start', {
+    method: 'POST', body: { ...start, side: 'PLAYER' }
+  });
+  assert.equal(changed.status, 409);
+  assert.equal(tables['플레이어'][1][11], 3);
+});
+
+test('a hosted practice hand follows the latest turn across two running servers', async () => {
+  const { sheets, tables } = hostedFixture();
+  tables['설정'].push(['gameResultsEnabled', false]);
+  const store = new Map();
+  const practiceStore = {
+    async get(ns, key) { return structuredClone(store.get(ns + key)); },
+    async set(ns, key, session) { store.set(ns + key, structuredClone(session)); },
+    async delete(ns, key) { store.delete(ns + key); }
+  };
+  const server = () => createApiApp({ sheets, practiceStore }).app;
+  const [first, second] = [server(), server()];
+  const body = { playerId: 1, action: 'stand' };
+  const session = { playerId: 1, color: 'red', bet: 1, recordResults: false,
+    side: 'PLAYER', shoe: ['D-9'], playerCards: ['H-6', 'C-10'], bankerCards: ['S-7', 'H-10'],
+    logGroupId: 'test-practice', payout: 1.2 };
+  await practiceStore.set('web:baccarat', '1', session);
+  const restored = await request(first, '/baccarat/current', { method: 'POST', body });
+  assert.equal(restored.status, 200);
+  const { state } = JSON.parse(restored.data.split('\r\n\r\n')[1]);
+  assert.equal(state.recorded, false);
+  const start = { playerId: 1, amount: 1, color: 'red', side: 'PLAYER', expectedRecorded: false };
+  const duplicate = await request(first, '/baccarat/start', { method: 'POST', body: start });
+  assert.equal(duplicate.status, 409);
+  const finish = await request(second, '/baccarat/action', { method: 'POST', body: { ...body, turnId: state.turnId } });
+  assert.equal(finish.status, 200);
+  assert.equal(store.size, 0);
+  // The first instance must see the deletion, even when Sheets has no session tab yet.
+  assert.equal((await request(first, '/baccarat/start', { method: 'POST', body: start })).status, 200);
+  assert.equal(tables['플레이어'][1][3], 20);
+  assert.equal(tables['로그'].length, 1);
+});
+
+test('the hosted API settles PvP and manual six-player blackjack atomically', async () => {
+  const { app, post, tables, sheets, sheetIds, atomicBatches, reads, failNextBatch } = hostedFixture();
 
   const defaultGameResults = await request(app, '/api/settings/game-results');
   assert.equal(defaultGameResults.status, 200);
@@ -504,21 +651,21 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   const firstPlayers = JSON.parse(firstPlayersResponse.data.split('\r\n\r\n')[1]);
   assert.equal(firstPlayers.find((player) => player.id === 6).name, 'F');
   tables['플레이어'][6][1] = 'F updated externally';
-  const readsBeforeSecondPlayers = readRequests;
+  const readsBeforeSecondPlayers = reads();
   const secondPlayersResponse = await request(app, '/api/players');
   assert.equal(secondPlayersResponse.status, 200);
-  assert(readRequests - readsBeforeSecondPlayers <= 1,
-    `warm players request used ${readRequests - readsBeforeSecondPlayers} Sheets reads`);
+  assert(reads() - readsBeforeSecondPlayers <= 1,
+    `warm players request used ${reads() - readsBeforeSecondPlayers} Sheets reads`);
   const secondPlayers = JSON.parse(secondPlayersResponse.data.split('\r\n\r\n')[1]);
   assert.equal(secondPlayers.find((player) => player.id === 6).name, 'F updated externally');
   tables['플레이어'][6][1] = 'F';
 
   const firstLogsResponse = await request(app, '/api/logs?limit=100');
   assert.equal(firstLogsResponse.status, 200);
-  const readsBeforeCachedLogs = readRequests;
+  const readsBeforeCachedLogs = reads();
   const secondLogsResponse = await request(app, '/api/logs?limit=100');
   assert.equal(secondLogsResponse.status, 200);
-  assert.equal(readRequests - readsBeforeCachedLogs, 0);
+  assert.equal(reads() - readsBeforeCachedLogs, 0);
 
   const tooFew = await request(app, '/api/group-blackjack/settle', {
     method: 'POST', body: {
@@ -553,15 +700,15 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   const limitsBeforeGroup = tables['플레이어'].slice(1).map(row => row[11]);
   const manualResults = [1, 2, 3, 4, 5, 6]
     .map((playerId, index) => ({ playerId, outcome: index === 0 ? 'win' : 'loss' }));
-  const readsBeforeGroupSettlement = readRequests;
+  const readsBeforeGroupSettlement = reads();
   const settled = await post('/api/group-blackjack/settle', {
     requestId: 'manual-settlement-0001',
     results: manualResults,
     color: 'red',
     amount: 5
   });
-  assert(readRequests - readsBeforeGroupSettlement <= 4,
-    `group settlement used ${readRequests - readsBeforeGroupSettlement} Sheets reads`);
+  assert(reads() - readsBeforeGroupSettlement <= 4,
+    `group settlement used ${reads() - readsBeforeGroupSettlement} Sheets reads`);
   assert.equal(settled.state.done, true);
   assert.equal(settled.state.result, '승리 1명 · 패배 5명');
   assert.deepEqual(settled.state.participants.map(participant => participant.result),
@@ -606,7 +753,7 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
   assert.equal(clearedSessions.length, 2);
 
   const beforeRejectedSettlement = structuredClone(tables);
-  rejectNextBatch = true;
+  failNextBatch();
   const originalConsoleError = console.error;
   console.error = () => {};
   let rejected;
@@ -740,7 +887,7 @@ test('the hosted API settles PvP and manual six-player blackjack atomically', as
     });
     assert.equal(response.status, 409);
   }
-  rejectNextBatch = true;
+  failNextBatch();
   console.error = () => {};
   try {
     assert.equal((await request(app, '/api/game', { method: 'POST', body: roulette })).status, 500);
