@@ -207,11 +207,12 @@ class BandBrowser:
         self.target_identities = {}
         self.confirmed_reply_keys = set()
         self.processed = set()
+        self.pending_keys = set()
         self.ignore_comments_through = None
 
     def ready(self):
         if self.page.is_closed():
-            raise ValueError("BAND 브라우저가 닫혔습니다. 프로그램을 다시 실행하세요.")
+            raise BandError("BAND 브라우저가 닫혔습니다.")
         parsed = urlsplit(self.page.url)
         if (parsed.hostname not in {"band.us", "www.band.us"}
                 or parsed.path.rstrip("/") != urlsplit(self.url).path):
@@ -304,7 +305,7 @@ class BandBrowser:
             indexes = []
             invalid_times = 0
             ignore_through = datetime.now() - timedelta(minutes=5)
-            if self.ignore_comments_through is not None:
+            if self.ignore_comments_through is not None and not self.pending_keys:
                 ignore_through = max(ignore_through, datetime.fromisoformat(self.ignore_comments_through))
             for index, timestamp in enumerate(times):
                 try:
@@ -325,6 +326,10 @@ class BandBrowser:
                     comment = self.comment_from_row_data(data)
                 except BandAuthorUnavailable:
                     unreadable.append(data)
+                    continue
+                if (self.ignore_comments_through is not None
+                        and comment["created_at"] <= self.ignore_comments_through
+                        and comment["comment_key"] not in self.pending_keys):
                     continue
                 comment["ambiguous"] = False
                 comments.append(comment)
@@ -410,6 +415,7 @@ class BandBrowser:
             raise BandError("답글 대상 댓글을 하나로 확인하지 못했습니다.")
         current = self.read_row(row)
         if (current["comment_key"] != target["comment_key"] or current["is_self"]
+                or current["slot_key"] != target["slot_key"]
                 or current.get("thread_root") != target.get("thread_root")):
             raise BandTargetUnavailable("답글 대상 댓글이 삭제/수정되었거나 구분이 모호합니다.")
         if check_ambiguity:

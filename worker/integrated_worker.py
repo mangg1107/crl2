@@ -8,7 +8,8 @@ import msvcrt
 import os
 import re
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from threading import Event, Thread
 from urllib.error import URLError
@@ -195,6 +196,15 @@ def load_state(path):
             or not isinstance(state.get("cutoff"), str)):
         raise ValueError("BAND 처리 이력 형식을 읽을 수 없습니다.")
     datetime.strptime(state["cutoff"], "%Y-%m-%dT%H:%M:00")
+    pending = state.get("pending", {})
+    if (not isinstance(pending, dict)
+            or any(not key or not isinstance(item, dict)
+                   or not all(isinstance(item.get(field), str) and item[field]
+                              for field in ("slot", "command", "created_at"))
+                   for key, item in pending.items())):
+        raise ValueError("BAND 정산 대기 이력을 읽을 수 없습니다.")
+    for item in pending.values():
+        datetime.strptime(item["created_at"], "%Y-%m-%dT%H:%M:00")
     cutoffs = ("conversion_cutoff", "short_cutoff")
     missing = {key: minute for key in cutoffs if key not in state}
     state.update(missing)
@@ -207,6 +217,13 @@ def load_state(path):
     return state
 
 
+def recent_pending(state):
+    # 재시작 후에도 5분 이내에 정산을 시도한 댓글만 예외로 다시 확인한다.
+    cutoff = (datetime.now() - timedelta(minutes=5)).isoformat()
+    return {key: item for key, item in state.get("pending", {}).items()
+            if item["created_at"] > cutoff}
+
+
 def request_reply(target, command):
     packet = {"key": target["slot_key"].split(":", 1)[1], "author": target["author"], "command": command}
     request = Request(
@@ -215,7 +232,8 @@ def request_reply(target, command):
         headers={"Authorization": "Bearer " + os.environ["CRL_SECRET"], "Content-Type": "application/json"},
     )
     with OPENER.open(request, timeout=35) as response:
-        reply = json.load(response)["reply"]
+        result = json.load(response)
+    reply = result.get("reply") if isinstance(result, dict) else None
     if not isinstance(reply, str) or not reply:
         raise ValueError("통합 서버가 답글 내용을 반환하지 않았습니다.")
     return reply
@@ -237,15 +255,20 @@ def send_reply(browser, target, body):
     except BandError as error:
         LOG.warning("비밀 답글 확인 보류 (%s)", error)
         return
+    except PlaywrightError as error:
+        LOG.warning("비밀 답글 확인 보류 (%s)", type(error).__name__)
+        return
     LOG.warning("비밀 답글이 화면에서 확인되지 않았습니다. 참가자는 상태 명령으로 게임을 다시 확인할 수 있습니다.")
 
 
 def process_targets(browser, targets, path, state, stopped, diagnostics):
+    pending = state.setdefault("pending", {})
+    blocked_authors = set()
     for target in targets:
         if stopped.is_set():
             return
         key, slot = target["comment_key"], target["slot_key"]
-        if not target["is_reply"] or target["is_self"]:
+        if not target["is_reply"] or target["is_self"] or target["author"] in blocked_authors:
             continue
         if target["ambiguous"]:
             if (key, "ambiguous") not in diagnostics:
@@ -273,22 +296,39 @@ def process_targets(browser, targets, path, state, stopped, diagnostics):
                 continue
             if command.get("action") == "convert" and target["created_at"] <= state["conversion_cutoff"]:
                 continue
+        # 화면을 다시 읽을 때 같은 분의 다른 대댓글이 끼어 순번이 바뀔 수 있다.
+        # 이미 시도한 요청은 본문·슬롯·명령이 모두 같을 때만 재시도한다.
+        signature = hashlib.sha256(json.dumps(command, sort_keys=True).encode()).hexdigest()
+        attempt = {"slot": slot, "command": signature, "created_at": target["created_at"]}
+        if ((key in pending and pending[key] != attempt)
+                or any(other != key and item["slot"] == slot for other, item in pending.items())):
+            if (key, "changed") not in diagnostics:
+                LOG.warning("정산 대기 중 대댓글이 변경되었습니다. 정산 기록을 확인해 주세요.")
+                diagnostics.add((key, "changed"))
+            blocked_authors.add(target["author"])
+            continue
         try:
             browser.target_row(target)
-        except BandError as error:
+        except (BandError, PlaywrightError) as error:
             if (key, "target") not in diagnostics:
-                LOG.warning("명령은 읽었지만 원댓글을 다시 확인하지 못했습니다 (%s).", error)
+                reason = type(error).__name__ if isinstance(error, PlaywrightError) else error
+                LOG.warning("명령은 읽었지만 원댓글을 다시 확인하지 못했습니다 (%s).", reason)
                 diagnostics.add((key, "target"))
+            blocked_authors.add(target["author"])
             continue
         if command is not None:
+            if key not in pending and command.get("action") not in {"balance", "status"}:
+                pending[key] = attempt
+                write_state(path, state)
             try:
                 body = request_reply(target, command)
-            except (URLError, OSError, ValueError, KeyError):
+            except (URLError, OSError, HTTPException, ValueError, KeyError):
                 LOG.warning("정산 응답 미확인. 다음 조회에서 해당 요청을 다시 확인합니다.")
                 # 연속된 히트/스탠드의 순서를 유지한다.
                 return
             keys = (key, slot)
         # Sheets가 정산을 완료한 뒤에만 처리 이력을 남긴다. 답글은 한 번만 시도한다.
+        pending.pop(key, None)
         browser.processed.update(keys)
         state["processed"] = sorted(browser.processed)
         write_state(path, state)
@@ -347,18 +387,27 @@ def main():
                             last_scan_summary = None
                             diagnostics.clear()
                         except PlaywrightError as error:
+                            if context is not None:
+                                try:
+                                    context.close()
+                                except PlaywrightError:
+                                    pass
+                                context = None
                             LOG.warning("BAND 브라우저를 열지 못했습니다 (%s). 다시 시도합니다.",
                                         type(error).__name__)
                             stopped.wait(poll)
                             continue
                     try:
+                        state["pending"] = recent_pending(state)
+                        browser.pending_keys = set(state["pending"])
                         targets = browser.fetch_comments()
                     except (BandError, ValueError, PlaywrightError) as error:
                         if str(error) != last_error:
                             LOG.warning("BAND 사진 조회 대기 (%s)", error)
                         last_error = str(error)
                         # 브라우저 창을 닫았거나 Edge가 종료되면 컨텍스트를 다시 띄운다.
-                        if ("BAND 브라우저가 닫혔습니다" in str(error)
+                        if (browser.page.is_closed()
+                                or "BAND 브라우저가 닫혔습니다" in str(error)
                                 or "TargetClosedError" in str(error)):
                             try:
                                 context.close()

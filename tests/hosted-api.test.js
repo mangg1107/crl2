@@ -269,6 +269,10 @@ function hostedFixture() {
     '칩가치': [['color', 'value'], ['red', 1], ['blue', 2], ['green', 3], ['yellow', 4], ['white', 5]],
     '게임배율': [['key', 'payout', 'description'], ['blackjack', 1.2, '블랙잭']],
     '로그': [['id', 'type', 'text', 'publicText', 'createdAt', 'groupId']],
+    '러시안룰렛세션': [['id', 'participantIds', 'activeIds', 'eliminated', 'color', 'bet',
+      'pot', 'round', 'done', 'winnerId', 'result', 'lastAction', 'updatedAt']],
+    '콤비네이션베팅세션': [['id', 'participantIds', 'color', 'bet', 'target', 'operatorCards',
+      'participantStates', 'stage', 'winnerIds', 'result', 'memo', 'pot', 'roundNumber', 'updatedAt']],
     '블랙잭세션': [[], [2, 'red', 1], [], [1, 'red', 1, '["D-2"]', '["H-10","S-7"]', '["S-10","H-8"]']],
     'PVP세션': [['id', 'gameType', 'playerOneId', 'playerTwoId', 'color', 'bet', 'deck', 'shoe',
       'playerOneCards', 'playerTwoCards', 'playerOneAction', 'playerTwoAction', 'turn', 'done',
@@ -488,6 +492,121 @@ test('a hosted practice hand follows the latest turn across two running servers'
   assert.equal((await request(first, '/baccarat/start', { method: 'POST', body: start })).status, 200);
   assert.equal(tables['플레이어'][1][3], 20);
   assert.equal(tables['로그'].length, 1);
+});
+
+test('a PvP action retry cannot play the other seat or draw twice', async () => {
+  for (const game of ['blackjack', 'baccarat']) {
+    const { app, post, tables } = hostedFixture();
+    const start = await post(`/api/pvp-${game}/start`, {
+      playerId: 1, opponentId: 2, color: 'red', amount: 2
+    });
+    const body = { sessionId: start.state.id, action: 'stand', turnId: start.state.turnId };
+    const next = await post('/api/pvp/action', body);
+    assert.equal(next.state.turn, 'playerTwo');
+    const snapshot = structuredClone(tables);
+    const retry = await request(app, '/api/pvp/action', { method: 'POST', body });
+    assert.equal(retry.status, 409);
+    const current = JSON.parse(retry.data.split('\r\n\r\n')[1]).state;
+    assert.equal(current.turnId, next.state.turnId);
+    assert.notEqual(current.turnId, body.turnId);
+    assert.deepEqual(tables, snapshot);
+    const finish = await post('/api/pvp/action', { ...body, turnId: current.turnId });
+    assert.equal(finish.state.done, true);
+  }
+});
+
+test('the same seat cannot draw a second card by retrying an earlier hit', async () => {
+  const { app, post, tables } = hostedFixture();
+  tables['PVP세션'].push(['hit-test', 'pvpblackjack', 1, 2, 'red', 2,
+    '["D-2","S-2"]', '[]', '["H-3","C-4"]', '["H-8","C-7"]', '', '', 'playerOne', 'false']);
+  const body = { sessionId: 'hit-test', action: 'hit', turnId: 'hit-test:playerOne:2:2' };
+  const drawn = await post('/api/pvp/action', body);
+  assert.equal(drawn.state.turn, 'playerOne');
+  assert.equal(drawn.state.playerOneCards.length, 3);
+  const snapshot = structuredClone(tables);
+  const retry = await request(app, '/api/pvp/action', { method: 'POST', body });
+  assert.equal(retry.status, 409);
+  assert.deepEqual(tables, snapshot);
+});
+
+test('a retried Russian roulette round cannot eliminate another player', async () => {
+  const { app, post, tables } = hostedFixture();
+  await post('/api/settings/game-results', { enabled: false });
+  const { state } = await post('/api/russian-roulette/start', {
+    participantIds: [1, 2, 3], amount: 3, color: 'red'
+  });
+  const body = { sessionId: state.id, expectedRound: state.round };
+  const url = '/api/russian-roulette/trigger';
+  const first = await post(url, body);
+  const retry = await request(app, url, { method: 'POST', body });
+  assert.equal(retry.status, 409);
+  const current = JSON.parse(retry.data.split('\r\n\r\n')[1]).state;
+  assert.deepEqual(current.activePlayers, first.state.activePlayers);
+  assert.equal(current.round, 2);
+  const final = await post(url, { ...body, expectedRound: current.round });
+  assert.equal(final.state.done, true);
+  assert.equal(tables['로그'].length, 1);
+});
+
+test('prepaid games keep the pot if a missing player row is later restored', async () => {
+  for (const game of ['formula-high-low', 'russian-roulette']) {
+    const { app, tables, post, sheets } = hostedFixture();
+    const { state } = await post(`/api/${game}/start`, { participantIds: [1, 2], amount: 5, color: 'red' });
+    const formula = game === 'formula-high-low';
+    const url = `/api/${game}/${formula ? 'resolve' : 'trigger'}`;
+    const body = { sessionId: state.id };
+    if (formula) body.submissions = state.participants.map(p => ({ playerId: p.id, formula: p.numbers.join('+') }));
+    const rows = tables['플레이어'];
+    const temp = rows[2];
+    assert.deepEqual([rows[1][3], temp[3]], [15, 15]);
+    const reopened = createHostedApi({ env, sheets, lock: (_id, operation) => operation() });
+    const retry = await request(reopened, `/api/${game}/start`, {
+      method: 'POST', body: { participantIds: [2, 1], amount: 5, color: 'red' }
+    });
+    assert.equal(retry.status, 409);
+    const response = await request(reopened, `/api/${game}/current`, {
+      method: 'POST', body: { participantIds: [2, 1] }
+    });
+    assert.equal(response.status, 200);
+    const restored = JSON.parse(response.data.split('\r\n\r\n')[1]);
+    assert.equal(restored.state.id, state.id);
+    assert.equal(restored.state.pot, 10);
+    assert.equal(tables['로그'].length, 2);
+    rows[2] = [];
+    const snapshot = structuredClone(tables);
+    const paused = await request(app, url, { method: 'POST', body });
+    assert.equal(paused.status, 409);
+    assert.deepEqual(tables, snapshot);
+    rows[2] = temp;
+    await post(url, body);
+    assert.equal(rows[1][3] + rows[2][3], 40);
+    assert.equal(tables['로그'].length, 3);
+    const ended = await request(reopened, `/api/${game}/current`, {
+      method: 'POST', body: { participantIds: [1, 2] }
+    });
+    assert.equal(ended.status, 404);
+  }
+});
+
+test('a stale recording switch cannot turn a multiplayer practice request into a saved game', async () => {
+  const { app, tables, atomicBatches } = hostedFixture();
+  const before = structuredClone(tables);
+  for (const [route, fields] of [
+    ['pvp-blackjack/start', { playerId: 1, opponentId: 2 }],
+    ['pvp-baccarat/start', { playerId: 1, opponentId: 2 }],
+    ['formula-high-low/start', { participantIds: [1, 2] }],
+    ['russian-roulette/start', { participantIds: [1, 2] }],
+    ['group-blackjack/settle', { requestId: 'stale-mode-request', results: [
+      { playerId: 1, outcome: 'win' }, { playerId: 2, outcome: 'loss' }
+    ] }]
+  ]) {
+    const body = { color: 'red', amount: 2, expectedRecorded: false, ...fields };
+    const result = await request(app, '/api/' + route, { method: 'POST', body });
+    assert.equal(result.status, 409, route);
+    assert.match(result.data, /저장 설정/);
+  }
+  assert.equal(atomicBatches.length, 0);
+  assert.deepEqual(tables, before);
 });
 
 test('the hosted API settles PvP and manual six-player blackjack atomically', async () => {

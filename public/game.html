@@ -171,6 +171,7 @@
             <div class="hint">참가자마다 베팅한 칩을 모읍니다. 매 라운드에 한 명씩 탈락하고 마지막 한 명이 칩을 모두 받습니다.</div>
 
             <button type="button" onclick="startRussianRoulette()">러시안 룰렛 시작</button>
+            <button type="button" class="secondary" onclick="resumePrepaidGame('russian-roulette')">저장된 판 이어하기</button>
             <button id="russianTriggerButton" type="button" onclick="pullRussianRouletteTrigger()" disabled>다음 라운드</button>
             <pre id="russianRouletteState">진행 중인 러시안 룰렛이 없습니다.</pre>
           </div>
@@ -199,6 +200,7 @@
             <div class="hint">목표에 가장 가까운 참가자가 모인 칩을 받습니다. 동점이면 최대한 균등하게 나눕니다.</div>
 
             <button type="button" onclick="startFormulaHighLow()">조합 베팅 시작</button>
+            <button type="button" class="secondary" onclick="resumePrepaidGame('formula-high-low')">저장된 판 이어하기</button>
             <button id="formulaResolveButton" type="button" onclick="resolveFormulaHighLow()" disabled>제출한 수식 정산</button>
             <pre id="formulaHighLowState">진행 중인 조합 베팅이 없습니다.</pre>
           </div>
@@ -227,6 +229,7 @@
             <div class="hint">2~6명의 승리·패배·무승부를 직접 선택해 정산합니다. 무승부는 칩 변동이 없습니다. 게임 횟수는 차감하지 않으며, 승리 배율은 <code>게임배율</code> 시트의 <code>blackjack</code> 값을 사용합니다.</div>
             <div class="pvp-actions group-blackjack-actions">
               <button id="groupBlackjackSettleButton" type="button" onclick="settleGroupBlackjack()">정산 결과 적용</button>
+              <button id="groupRetryClear" type="button" class="secondary" hidden onclick="clearGroupRetry()">기록 확인 후 재시도 종료</button>
             </div>
             <pre id="groupBlackjackResult">아직 적용된 결과가 없습니다.</pre>
           </div>
@@ -247,11 +250,14 @@
     const activeHands = {};
     let cardBusy = false;
     let activeRussianRouletteSessionId = null;
+    let russianRound = null;
+    let multiplayerBusy = false;
     let activePvpSessionId = null;
     let latestPvpState = null;
     const GROUP_BLACKJACK_OUTCOMES = { win: '승리', loss: '패배', draw: '무승부' };
     let groupBlackjackBusy = false;
     let pendingGroupBlackjackRequest = null;
+    const groupRetryKey = 'crl2.pendingGroupBlackjack';
     let activeFormulaHighLowSessionId = null;
     let gameResultsEnabled = null;
     let gameResultsSettingBusy = false;
@@ -318,7 +324,7 @@
         : !loaded
         ? '설정 불러오는 중'
         : enabled ? '시트 저장 끄기' : '시트 저장 켜기';
-      const busy = gameResultsSettingFailed || !loaded || gameResultsSettingBusy || rouletteBusy || cardBusy;
+      const busy = gameResultsSettingFailed || !loaded || gameResultsSettingBusy || rouletteBusy || cardBusy || multiplayerBusy || groupBlackjackBusy;
       gameResultsSettingButton.disabled = busy || Boolean(pendingRoulette);
       roulettePlay.disabled = busy;
       rouletteClear.hidden = rouletteBusy || !pendingRoulette;
@@ -402,6 +408,7 @@
       if (!data.length) throw new Error('등록된 참가자가 없습니다. 참가자 시트를 확인하세요.');
       players = data;
       refreshGamePlayers();
+      restoreGroupRetry();
       restoreRouletteRetry();
       gameSection.disabled = false;
     }
@@ -1448,7 +1455,51 @@ ${playerLabel}: ${player.name || '-'}
         : document.getElementById('rouletteDetailSelect').value;
     }
 
+    async function postMultiplayer(path, payload) {
+      if (gameSection.disabled || gameResultsSettingBusy || multiplayerBusy) return;
+      if (path.endsWith('/start')) payload.expectedRecorded = gameResultsEnabled;
+      multiplayerBusy = gameSection.disabled = true;
+      renderGameResultsSetting();
+      try {
+        const res = await fetch('/api/' + path, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await readResponse(res);
+        if (!res.ok) {
+          if (path === 'pvp/action') {
+            if (data.code === 'SESSION_ENDED') {
+              activePvpSessionId = latestPvpState = null;
+              updatePvpControls();
+              pvpStateBox.textContent = data.error;
+            } else if (data.state) renderPvpState(data.state);
+          } else if (path === 'russian-roulette/trigger') {
+            if (data.code === 'SESSION_ENDED') {
+              activeRussianRouletteSessionId = null;
+              russianTriggerButton.disabled = true;
+              russianRouletteStateBox.textContent = data.error;
+            } else if (data.state) renderRussianRouletteState(data.state);
+          } else if (path === 'formula-high-low/resolve' && data.code === 'SESSION_ENDED') {
+            activeFormulaHighLowSessionId = null;
+            formulaResolveButton.disabled = true;
+            formulaHighLowStateBox.textContent = data.error;
+          }
+          alert(data.error || '게임을 처리하지 못했습니다.');
+          return;
+        }
+        if (!data?.state?.id) throw Error();
+        return data;
+      } catch {
+        alert('응답을 확인하지 못했습니다. 다시 진행하기 전에 진행 기록과 잔액을 확인하세요.');
+      } finally {
+        multiplayerBusy = gameSection.disabled = false;
+        renderGameResultsSetting();
+      }
+    }
+
     async function startPvpGame() {
+      if (activePvpSessionId) return alert('진행 중인 대전을 먼저 마쳐 주세요.');
       const gameType = document.getElementById('gameType').value;
       const participantIds = getPvpParticipantIds();
       const payload = {
@@ -1461,18 +1512,8 @@ ${playerLabel}: ${player.name || '-'}
         return;
       }
 
-      const res = await fetch(gameType === 'pvpbaccarat' ? '/api/pvp-baccarat/start' : '/api/pvp-blackjack/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      const data = await postMultiplayer(gameType === 'pvpbaccarat' ? 'pvp-baccarat/start' : 'pvp-blackjack/start', payload);
+      if (!data) return;
 
       activePvpSessionId = data.state.id;
       renderPvpState(data.state);
@@ -1481,18 +1522,11 @@ ${playerLabel}: ${player.name || '-'}
     }
 
     async function pvpAction(action) {
-      const res = await fetch('/api/pvp/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: activePvpSessionId, action })
+      if (!activePvpSessionId) return;
+      const data = await postMultiplayer('pvp/action', {
+        sessionId: activePvpSessionId, action, turnId: latestPvpState.turnId
       });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      if (!data) return;
 
       renderPvpState(data.state);
       renderLogs(data.logs);
@@ -1545,13 +1579,57 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
       return `group-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
     }
 
-    async function settleGroupBlackjack() {
-      if (groupBlackjackBusy) {
-        return;
+    function setGroupRetry(request) {
+      pendingGroupBlackjackRequest = request;
+      document.getElementById('groupRetryClear').hidden = !request;
+      groupBlackjackSettleButton.textContent = request ? '같은 요청 재시도' : '정산 결과 적용';
+      try {
+        if (request) sessionStorage.setItem(groupRetryKey, JSON.stringify(request));
+        else sessionStorage.removeItem(groupRetryKey);
+      } catch {
+        if (request) groupBlackjackResult.textContent = '이 탭을 새로고침하면 요청 번호가 사라집니다.';
       }
+    }
+
+    function restoreGroupRetry() {
+      let saved;
+      try { saved = sessionStorage.getItem(groupRetryKey); } catch { return; }
+      if (!saved) return;
+      try {
+        const request = JSON.parse(saved);
+        const { results, expectedRecorded } = JSON.parse(request.fingerprint);
+        if (typeof request.requestId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(request.requestId)
+            || expectedRecorded !== true || !Array.isArray(results) || results.length < 2 || results.length > 6
+            || results.some(entry => !getPlayerById(entry.playerId))) throw Error();
+        document.getElementById('groupBlackjackParticipantCount').value = results.length;
+        updateGroupBlackjackPlayers();
+        document.querySelectorAll('#groupBlackjackParticipantInputs .participant-row').forEach((row, index) => {
+          const entry = results[index];
+          row.querySelector('.group-blackjack-participant-select').value = entry.playerId;
+          row.querySelector('.group-blackjack-outcome-select').value = entry.outcome;
+          row.querySelector('.group-blackjack-color').value = entry.color;
+          row.querySelector('.group-blackjack-amount').value = entry.amount;
+        });
+        setGroupRetry(request);
+        groupBlackjackResult.textContent = '미확인 정산이 있습니다. 진행 기록을 대조하세요. 기록이 없으면 재시도 시 실제로 정산됩니다.';
+      } catch {
+        setGroupRetry({});
+        groupBlackjackResult.textContent = '이전 요청을 복원하지 못했습니다. 정산 기록을 확인하세요.';
+      }
+    }
+
+    function clearGroupRetry() {
+      if (groupBlackjackBusy || !confirm('진행 기록과 잔액을 확인하셨나요? 다음 요청은 새로 정산됩니다.')) return;
+      setGroupRetry(null);
+      groupBlackjackResult.textContent = '재시도를 종료했습니다.';
+    }
+
+    async function settleGroupBlackjack() {
+      if (groupBlackjackBusy || gameResultsSettingBusy || gameSection.disabled) return;
+      if (typeof gameResultsEnabled !== 'boolean') return alert('저장 설정을 먼저 확인하세요.');
 
       const results = getGroupBlackjackResults();
-      const payload = { results };
+      const payload = { results, expectedRecorded: gameResultsEnabled };
 
       if (!validateGroupBlackjackSettlement(results)) {
         return;
@@ -1559,16 +1637,16 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
 
       const fingerprint = JSON.stringify(payload);
 
-      if (!pendingGroupBlackjackRequest || pendingGroupBlackjackRequest.fingerprint !== fingerprint) {
-        pendingGroupBlackjackRequest = {
-          fingerprint,
-          requestId: createGameRequestId()
-        };
+      const retry = pendingGroupBlackjackRequest;
+      if (retry && retry.fingerprint !== fingerprint) {
+        return alert('미확인 정산과 입력 또는 저장 설정이 다릅니다. 진행 기록을 확인하세요.');
       }
-
-      payload.requestId = pendingGroupBlackjackRequest.requestId;
+      payload.requestId = retry?.requestId || createGameRequestId();
+      if (gameResultsEnabled) setGroupRetry({ fingerprint, requestId: payload.requestId });
 
       groupBlackjackBusy = true;
+      gameSection.disabled = true;
+      renderGameResultsSetting();
       updateGroupBlackjackControls();
 
       try {
@@ -1582,9 +1660,9 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         if (!res.ok) {
           mergeGamePlayers(data);
 
-          if (res.status < 500) {
-            pendingGroupBlackjackRequest = null;
-          }
+          if (![400, 404, 409].includes(res.status) || !data.error) throw Error();
+          // A rejected retry does not tell us whether the original request was committed.
+          if (!retry || data.code === 'GROUP_BLACKJACK_ALREADY_SETTLED') setGroupRetry(null);
 
           if (data.code === 'GROUP_BLACKJACK_ALREADY_SETTLED') {
             groupBlackjackResult.textContent = '이미 적용된 정산입니다. 최신 잔액을 반영했습니다.';
@@ -1594,21 +1672,47 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
           return;
         }
 
-        pendingGroupBlackjackRequest = null;
+        if (!data.ok || !data.state?.done || data.recorded !== payload.expectedRecorded) throw Error();
         renderGroupBlackjackSettlement(data.state);
         renderLogs(data.logs);
         mergeGamePlayers(data);
+        setGroupRetry(null);
         alert(`${data.state.result}\n${data.state.resultChipTexts.join('\n')}`);
       } catch (error) {
-        console.error(error);
-        alert('단체 블랙잭 정산 요청에 실패했습니다. 다시 누르면 같은 요청으로 재시도합니다.');
+        alert(pendingGroupBlackjackRequest
+          ? '정산 여부를 확인할 수 없습니다. 진행 기록을 대조하고 같은 요청으로 재시도하세요.'
+          : '연습 결과를 확인하지 못했습니다.');
       } finally {
-        groupBlackjackBusy = false;
+        gameSection.disabled = groupBlackjackBusy = false;
+        renderGameResultsSetting();
         updateGroupBlackjackControls();
       }
     }
 
+    async function resumePrepaidGame(game) {
+      const formula = game === 'formula-high-low';
+      if (formula ? activeFormulaHighLowSessionId : activeRussianRouletteSessionId) {
+        return alert('현재 화면에 진행 중인 판이 있습니다.');
+      }
+      const participantIds = formula ? getFormulaParticipantIds() : getRussianRouletteParticipantIds();
+      const count = getParticipantCount(formula ? 'formulaParticipantCount' : 'russianParticipantCount');
+      if (participantIds.length !== count || new Set(participantIds).size !== count || !participantIds.every(Number.isSafeInteger)) {
+        return alert('탈락자를 포함해 처음 참가한 사람을 모두 선택하세요.');
+      }
+      const data = await postMultiplayer(game + '/current', { participantIds });
+      if (!data) return;
+      if (formula) {
+        activeFormulaHighLowSessionId = data.state.id;
+        renderFormulaHighLowState(data.state);
+      } else {
+        activeRussianRouletteSessionId = data.state.id;
+        renderRussianRouletteState(data.state);
+      }
+      mergeGamePlayers(data);
+    }
+
     async function startFormulaHighLow() {
+      if (activeFormulaHighLowSessionId) return alert('진행 중인 조합 베팅을 먼저 정산해 주세요.');
       const participantIds = getFormulaParticipantIds();
       const payload = {
         ...getBasePayload(),
@@ -1620,18 +1724,8 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         return;
       }
 
-      const res = await fetch('/api/formula-high-low/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      const data = await postMultiplayer('formula-high-low/start', payload);
+      if (!data) return;
 
       activeFormulaHighLowSessionId = data.state.id;
       renderFormulaHighLowState(data.state);
@@ -1649,21 +1743,11 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         return;
       }
 
-      const res = await fetch('/api/formula-high-low/resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: activeFormulaHighLowSessionId,
-          submissions: getFormulaSubmissions()
-        })
+      const data = await postMultiplayer('formula-high-low/resolve', {
+        sessionId: activeFormulaHighLowSessionId,
+        submissions: getFormulaSubmissions()
       });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      if (!data) return;
 
       renderFormulaHighLowState(data.state);
       renderLogs(data.logs);
@@ -1726,7 +1810,7 @@ ${valueLabel}: ${playerTwoValue ?? '-'}
         })
         .join('\n\n');
 
-      formulaHighLowStateBox.textContent = `Combination Betting
+      formulaHighLowStateBox.textContent = `Combination Betting · ${state.recorded ? '저장' : '연습'}
 라운드: ${state.roundNumber || '-'}
 단계: ${state.stage}
 목표: ${state.target}
@@ -1744,6 +1828,7 @@ ${participantText || '참가자 없음'}
     }
 
     async function startRussianRoulette() {
+      if (activeRussianRouletteSessionId) return alert('진행 중인 러시안 룰렛을 먼저 마쳐 주세요.');
       const basePayload = getBasePayload();
       const participantCount = getParticipantCount('russianParticipantCount');
       const participantIds = getRussianRouletteParticipantIds();
@@ -1762,18 +1847,8 @@ ${participantText || '참가자 없음'}
         participantIds
       };
 
-      const res = await fetch('/api/russian-roulette/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      const data = await postMultiplayer('russian-roulette/start', payload);
+      if (!data) return;
 
       activeRussianRouletteSessionId = data.state.id;
       renderRussianRouletteState(data.state);
@@ -1782,18 +1857,11 @@ ${participantText || '참가자 없음'}
     }
 
     async function pullRussianRouletteTrigger() {
-      const res = await fetch('/api/russian-roulette/trigger', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: activeRussianRouletteSessionId })
+      if (!activeRussianRouletteSessionId) return;
+      const data = await postMultiplayer('russian-roulette/trigger', {
+        sessionId: activeRussianRouletteSessionId, expectedRound: russianRound
       });
-
-      const data = await readResponse(res);
-
-      if (!res.ok) {
-        alert(data.error || '게임을 처리하지 못했습니다.');
-        return;
-      }
+      if (!data) return;
 
       renderRussianRouletteState(data.state);
       renderLogs(data.logs);
@@ -1806,10 +1874,11 @@ ${participantText || '참가자 없음'}
     }
 
     function renderRussianRouletteState(state) {
+      russianRound = state.round;
       const activePlayers = state.activePlayers.map((p) => p.name).join(', ') || '-';
       const eliminatedPlayers = state.eliminatedPlayers.map((p) => `${p.round}R ${p.name}`).join(', ') || '-';
 
-      russianRouletteStateBox.textContent = `참가자: ${state.participants.map((p) => p.name).join(', ')}
+      russianRouletteStateBox.textContent = `${state.recorded ? '저장' : '연습'} · 참가자: ${state.participants.map((p) => p.name).join(', ')}
 베팅: ${state.color} ${state.bet}
 모인 칩: ${state.color} ${state.pot}
 라운드: ${state.round}
