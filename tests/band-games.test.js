@@ -121,7 +121,7 @@ test('two players can interleave blackjack turns and settle independently after 
   await command(games, 2, '가', { action: 'verify' });
   await command(games, 3, '나', { action: 'verify' });
   const first = await command(games, 4, '가', { game: 'blackjack', amount: 10 });
-  assert.match(first.reply, /딜러 .+, \?/);
+  assert.match(first.reply, /내 패 ♥-7, ♦-Q \(17\)\n딜러 ♥-A, \?/);
   await command(games, 5, '나', { game: 'blackjack', amount: 15 });
   await assert.rejects(games.unlink('나'), /진행 중/);
   assert.deepEqual(people.map(player => player.red), [10, 25]);
@@ -135,6 +135,17 @@ test('two players can interleave blackjack turns and settle independently after 
   assert.deepEqual((await restored.list()).map(binding => binding.playing), [false, false]);
   assert.equal(logs.length, 2);
   assert.match((await command(restored, 9, '가', { action: 'status' })).reply, /현재 잔고/);
+});
+
+test('BAND replays old card replies with suit symbols without replaying the bet', async () => {
+  const { games, command, gameRows } = fixture();
+  await games.bind({ bandName: '가', playerId: 1 });
+  const reply = '블랙잭 · 내 패 H-7, D-Q (17)\n딜러 H-A, C-7 (18)';
+  gameRows.push(['1'.padStart(64, '0'), 'command', 1, '가', 'red', JSON.stringify({ lastReply: reply }), reply]);
+  const expected = '블랙잭 · 내 패 ♥-7, ♦-Q (17)\n딜러 ♥-A, ♣-7 (18)';
+  assert.equal((await command(games, 1, '가', { action: 'stand' })).reply, expected);
+  assert.equal((await command(games, 2, '가', { action: 'status' })).reply, expected);
+  assert.equal(gameRows.at(-1)[6], reply);
 });
 
 test('BAND balance comments return every current chip without writing game state', async () => {
@@ -394,7 +405,7 @@ test('BAND baccarat stays pending for 0–7 and pays once when the player makes 
   await games.bind({ bandName: '가', playerId: 1, color: 'red' });
   await command(games, 1, '가', { action: 'verify' });
   const start = await command(games, 2, '가', { game: 'baccarat', amount: 7, side: 'PLAYER' });
-  assert.match(start.reply, /PLAYER.*\(3\)[\s\S]+BANKER.*\(7\)[\s\S]+히트 또는 스탠드/);
+  assert.match(start.reply, /PLAYER ♠-A, ♠-2 \(3\)\nBANKER ♠-3, ♠-4 \(7\)\n히트 또는 스탠드/);
   assert.equal((await games.list())[0].activeGame, 'baccarat');
   assert.equal(people[0].red, 13);
   const restored = reopen();
@@ -436,6 +447,10 @@ test('baccarat uses the first two cards for naturals and returns a tied PLAYER s
     shoe: ['1S-2', '1S-5'] };
   assert.match(core.applyBaccaratAction(player, hand, 'hit'), /무승부/);
   assert.equal(hand.bankerCards.length, 3);
+  const state = core.getBaccaratState(hand);
+  assert.equal(state.playerThirdCard, '♠-2');
+  assert.equal(state.bankerThirdCard, '♠-5');
+  assert.deepEqual(hand.playerCards, ['1S-3', '1H-3', '1S-2']);
   assert.equal(player.red, 30);
   const zero = { playerId: 1, side: 'TIE', color: 'red', bet: 1,
     playerCards: ['1S-10', '1H-K'], bankerCards: ['1S-A', '1H-2'],

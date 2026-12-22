@@ -444,11 +444,16 @@ test('web card games resume without spending another turn and reject stale actio
   const hand = await post('/api/blackjack/current', { playerId: 1 });
   assert.equal(hand.state.bet, 1);
   assert.equal(hand.state.recorded, true);
+  assert.deepEqual(hand.state.playerCards, ['♥-10', '♠-7']);
+  assert.equal(hand.state.openCard, '♠-10');
   assert.equal((await request(app, '/api/blackjack/start', { method: 'POST', body: start })).status, 409);
   assert.equal(atomicBatches.length, 0);
   const hit = { playerId: '01', action: 'hit', turnId: hand.state.turnId };
   const next = await post('/api/blackjack/action', hit);
   assert.notEqual(next.state.turnId, hit.turnId);
+  assert.equal(next.state.lastDraw, '플레이어 hit: ♦-2');
+  assert.match(next.logs[0].publicText, /딜러 패: ♠-10, Hidden/);
+  assert.doesNotMatch(next.logs[0].publicText, /♥-8/);
   const snapshot = structuredClone(tables);
   assert.equal((await request(app, '/api/blackjack/action', { method: 'POST', body: hit })).status, 409);
   assert.deepEqual(tables, snapshot);
@@ -460,6 +465,19 @@ test('web card games resume without spending another turn and reject stale actio
   });
   assert.equal(changed.status, 409);
   assert.equal(tables['플레이어'][1][11], 3);
+});
+
+test('historical card logs display suits without changing player names or stored codes', async () => {
+  const { app, tables } = hostedFixture();
+  const original = '플레이어: H-7\n플레이어 패: H-10, S-7 (17)\n딜러 추가 카드: C-2';
+  tables['로그'].push([1, 'blackjack', original, '딜러 패: D-Q, Hidden']);
+  tables['로그'].push([2, 'baccarat', 'PLAYER: 8H-10, 2C-K (0)\nBANKER: 3S-7, 6D-A (8)']);
+  const response = await request(app, '/api/logs');
+  const [baccarat, log] = JSON.parse(response.data.split('\r\n\r\n')[1]);
+  assert.equal(baccarat.text, 'PLAYER: ♥-10, ♣-K (0)\nBANKER: ♠-7, ♦-A (8)');
+  assert.equal(log.text, '플레이어: H-7\n플레이어 패: ♥-10, ♠-7 (17)\n딜러 추가 카드: ♣-2');
+  assert.equal(log.publicText, '딜러 패: ♦-Q, Hidden');
+  assert.equal(tables['로그'][1][2], original);
 });
 
 test('a hosted practice hand follows the latest turn across two running servers', async () => {
@@ -475,13 +493,15 @@ test('a hosted practice hand follows the latest turn across two running servers'
   const [first, second] = [server(), server()];
   const body = { playerId: 1, action: 'stand' };
   const session = { playerId: 1, color: 'red', bet: 1, recordResults: false,
-    side: 'PLAYER', shoe: ['D-9'], playerCards: ['H-6', 'C-10'], bankerCards: ['S-7', 'H-10'],
+    side: 'PLAYER', shoe: ['4D-9'], playerCards: ['2H-6', '8C-10'], bankerCards: ['6S-7', '3H-10'],
     logGroupId: 'test-practice', payout: 1.2 };
   await practiceStore.set('web:baccarat', '1', session);
   const restored = await request(first, '/baccarat/current', { method: 'POST', body });
   assert.equal(restored.status, 200);
   const { state } = JSON.parse(restored.data.split('\r\n\r\n')[1]);
   assert.equal(state.recorded, false);
+  assert.deepEqual(state.playerCards, ['♥-6', '♣-10']);
+  assert.deepEqual(state.bankerCards, ['♠-7', '♥-10']);
   const start = { playerId: 1, amount: 1, color: 'red', side: 'PLAYER', expectedRecorded: false };
   const duplicate = await request(first, '/baccarat/start', { method: 'POST', body: start });
   assert.equal(duplicate.status, 409);
@@ -500,6 +520,9 @@ test('a PvP action retry cannot play the other seat or draw twice', async () => 
     const start = await post(`/api/pvp-${game}/start`, {
       playerId: 1, opponentId: 2, color: 'red', amount: 2
     });
+    for (const card of [...start.state.playerOneCards, ...start.state.playerTwoCards]) {
+      assert.match(card, /^[♥♣♦♠]-(10|[2-9AJQK])$/);
+    }
     const body = { sessionId: start.state.id, action: 'stand', turnId: start.state.turnId };
     const next = await post('/api/pvp/action', body);
     assert.equal(next.state.turn, 'playerTwo');
@@ -522,7 +545,10 @@ test('the same seat cannot draw a second card by retrying an earlier hit', async
   const body = { sessionId: 'hit-test', action: 'hit', turnId: 'hit-test:playerOne:2:2' };
   const drawn = await post('/api/pvp/action', body);
   assert.equal(drawn.state.turn, 'playerOne');
-  assert.equal(drawn.state.playerOneCards.length, 3);
+  assert.deepEqual(drawn.state.playerOneCards.slice(0, 2), ['♥-3', '♣-4']);
+  assert.match(drawn.state.playerOneCards[2], /^[♦♠]-2$/);
+  assert.equal(drawn.state.playerOneValue, 9);
+  assert.match(drawn.logs[0].publicText, /상대 패: ♥-8, HIDDEN/);
   const snapshot = structuredClone(tables);
   const retry = await request(app, '/api/pvp/action', { method: 'POST', body });
   assert.equal(retry.status, 409);
